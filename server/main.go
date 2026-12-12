@@ -233,8 +233,8 @@ func openVault(dir, ip, password string) *vault {
 		must(tx.Commit())
 	}
 	if v.num("SELECT COUNT(*) FROM settings") == 0 {
-		if utf8.RuneCountInString(password) < 12 || len(password) > 512 {
-			panic("首次启动请通过密码文件设置 12 到 512 字节的管理员密码，至少 12 个字符")
+		if !validAdminPassword(password) {
+			panic(fmt.Sprintf("首次启动请通过密码文件设置管理员密码，至少 %d 个字符，最多 512 字节", minPasswordChars))
 		}
 		salt := id()
 		v.exec("INSERT INTO settings(id,salt,hash) VALUES (1,?,?)", salt, passwordHash(password, salt))

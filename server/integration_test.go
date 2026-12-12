@@ -217,6 +217,19 @@ func TestProfilesConcurrentBackupsAndRevocation(t *testing.T) {
 	a.req("DELETE", "saves/"+rp2.(string), nil, 409)
 	v.verifyAll()
 }
+func TestAdminPasswordMinimum(t *testing.T) {
+	v, admin := env(t)
+	for _, short := range []string{"1234567", "七个中文字符呀", strings.Repeat("a", 513)} {
+		admin.req("POST", "password", M{"password": testPW, "newPassword": short}, 400)
+	}
+	const eightDigits = "01234567"
+	admin.req("POST", "password", M{"password": testPW, "newPassword": eightDigits}, 200)
+	admin.req("GET", "settings", nil, 401)
+	guest := &agent{v: v}
+	guest.req("POST", "sessions", M{"password": testPW}, 401)
+	guest.req("POST", "sessions", M{"password": eightDigits}, 200)
+}
+
 func TestAuthPrivacy(t *testing.T) {
 	v, a := env(t)
 	guest := &agent{v: v}

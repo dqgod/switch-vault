@@ -675,8 +675,8 @@ function configure() {
 function changePassword() {
   box('修改管理员密码',
     field('当前密码','password','','type="password" autocomplete="current-password" required')+
-    field('新密码（至少 12 个字符）','newPassword','','type="password" autocomplete="new-password" required minlength="12"')+
-    field('再次输入新密码','repeatPassword','','type="password" autocomplete="new-password" required minlength="12"')+
+    field('新密码（至少 8 个字符）','newPassword','','type="password" autocomplete="new-password" required minlength="8"')+
+    field('再次输入新密码','repeatPassword','','type="password" autocomplete="new-password" required minlength="8"')+
     hint('所有浏览器会话将退出，正在上传的文件可在重新登录后续传。已配对设备保留。'),'确认修改',async()=>{
       const newPassword = $('#newPassword').value;
       if (newPassword !== $('#repeatPassword').value) throw Error('两次输入的新密码不一致。');

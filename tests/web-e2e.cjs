@@ -525,7 +525,7 @@ async function run() {
     await act('go:settings');
     info('网页在容量不足时拦截新上传通过');
   }
-  const newPassword = crypto.randomBytes(21).toString('base64url');
+  const newPassword = String(crypto.randomInt(100000000)).padStart(8, '0');
   await act('password');
   await $('#password').fill(pass);
   await $('#newPassword').fill(newPassword);

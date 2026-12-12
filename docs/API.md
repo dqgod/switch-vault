@@ -20,7 +20,7 @@
 | `GET /health` | 公开 | `{protocol:1,version,fingerprint}` |
 | `POST /sessions` | 公开 | `{password}`。成功设置 `__Host-switchvault`，有效期 12 小时，`Secure`、`HttpOnly`、`SameSite=Strict`，路径为 `/` |
 | `DELETE /sessions/current` | 管理员 | 注销本次会话，并清除 Cookie |
-| `POST /password` | 管理员 | `{password,newPassword}`。新密码至少 12 个字符、最多 512 个 UTF-8 字节。更改后注销全部网页会话并使未消费的配对码失效，已配对设备的令牌保留 |
+| `POST /password` | 管理员 | `{password,newPassword}`。新密码至少 8 个字符、最多 512 个 UTF-8 字节。更改后注销全部网页会话并使未消费的配对码失效，已配对设备的令牌保留 |
 | `GET /settings` | 管理员 | `{name,reserveBytes,reservedBytes,totalBytes,freeBytes,gameBytes,saveBytes,uploadBytes,dataDir,fingerprint,version,os,backupDays,lastBackupAt}` |
 | `PATCH /settings` | 管理员 | 同时提交 `{name,reserveBytes,backupDays}`，返回新设置。名称最多 60 个字符，存档预留 0 至 1 TiB，备份提醒间隔 1 至 365 天 |
 | `GET /logs` | 管理员 | 无参数时返回最近 300 条数组。有参数时支持 `q`（按字面匹配操作、请求号、身份和状态码）、`limit`（1–100，默认 50）、`before`（上页的 `next` 字符串），返回 `{items,next}`，末页 `next` 为空字符串。按写入倒序，单条 `{createdAt,actor,action,status,requestId}` |

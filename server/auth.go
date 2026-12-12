@@ -19,6 +19,11 @@ import (
 )
 
 const sessionCookie = "__Host-switchvault"
+const minPasswordChars = 8
+
+func validAdminPassword(password string) bool {
+	return utf8.RuneCountInString(password) >= minPasswordChars && len(password) <= 512
+}
 
 const (
 	pairingLifetime    = 5 * time.Minute
@@ -176,7 +181,7 @@ func (c *call) password(change bool) any {
 	delete(c.logins, ip)
 	c.actor = "admin"
 	if change {
-		check(utf8.RuneCountInString(b.NewPassword) >= 12 && len(b.NewPassword) <= 512, "新密码至少 12 个字符，最多 512 字节")
+		check(validAdminPassword(b.NewPassword), fmt.Sprintf("新密码至少 %d 个字符，最多 512 字节", minPasswordChars))
 		salt := id()
 		hash := passwordHash(b.NewPassword, salt)
 		tx, e := c.db.Begin()
