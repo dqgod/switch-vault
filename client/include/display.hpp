@@ -24,12 +24,22 @@ class Display {
     std::vector<FT_Face> faces;
     u32* data=nullptr;
     u32 stride=0;
+    int clipLeft=0,clipRight=1280;
+    std::vector<u32> previousArt,nextArt;
+    string backdropId;
+    Count fadeStart=0;
+    unsigned opacity=256;
     const Glyph& glyph(unsigned int,int);
 public:
     Display();
     ~Display();
     void start();
     void end();
+    void clip(int left=0,int right=1280) {clipLeft=left;clipRight=right;}
+    void outline(int x,int y,int w,int h,u32 shade);
+    void backdrop(const string& id,const Picture&,Count now);
+    bool fading() const {return opacity<256;}
+    void resetBackdrop() {backdropId.clear();opacity=256;}
     void box(int x,int y,int w,int h,u32 shade,int radius=10);
     void text(int x,int y,int size,const string&,u32 shade=white,int maxw=1200,int lines=1);
     void gameTitle(const string&);

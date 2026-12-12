@@ -60,6 +60,7 @@ Display::~Display() {
     plExit();
 }
 void Display::start() {
+    clip();
     if (glyphs.size()>1200) glyphs.clear();
     data=static_cast<u32*>(framebufferBegin(&fb,&stride));
     stride/=4;
@@ -125,7 +126,7 @@ void Display::text(int x,int y,int size,const string& text,u32 shade,int maxw,in
             if (yy<0 || yy>=720) continue;
             for (int i=0;i<g.w;i++) {
                 int xx=cursor+g.left+i;
-                if (xx<0 || xx>=1280) continue;
+                if (xx<clipLeft || xx>=clipRight) continue;
                 auto& pixel=data[yy*stride+xx];
                 pixel=mix(pixel,shade,g.bits[j*g.w+i]);
             }
@@ -142,8 +143,20 @@ void Display::box(int x,int y,int w,int h,u32 shade,int radius) {
     for (int j=0;j<h;j++) {
         if (j+y<0 || j+y>=720) continue;
         int pad=inset(j,h,radius);
-        int left=std::max(0,x+pad),right=std::min(1280,x+w-pad);
+        int left=std::max(clipLeft,x+pad),right=std::min(clipRight,x+w-pad);
         if (left<right) std::fill_n(data+(j+y)*stride+left,right-left,shade);
+    }
+}
+void Display::outline(int x,int y,int w,int h,u32 shade) {
+    // 空心描边可独立穿过两张静止的封面，不会用实色遮住图片。
+    for (int j=0;j<h;j++) {
+        int outer=inset(j,h,15);
+        int inner=(j<5 || j>=h-5)?w/2:5+inset(j-5,h-10,10);
+        if (j<5 || j>=h-5) box(x+outer,y+j,w-2*outer,1,shade,0);
+        else {
+            box(x+outer,y+j,inner-outer,1,shade,0);
+            box(x+w-inner,y+j,inner-outer,1,shade,0);
+        }
     }
 }
 void Display::image(int x,int y,int w,int h,const Picture& pic,bool hero,int radius) {
@@ -161,12 +174,42 @@ void Display::image(int x,int y,int w,int h,const Picture& pic,bool hero,int rad
         int pad=inset(j,h,radius);
         int line=(y0+j*sy/h)*pic.w;
         int blend=hero?std::clamp(std::min({j*2,(h-j)*2,65+std::max(0,j-282)}),0,197):255;
-        for (int i=pad;i<w-pad;i++) {
-            if (i+x<0 || i+x>=1280) continue;
+        for (int i=std::max(pad,clipLeft-x);i<std::min(w-pad,clipRight-x);i++) {
             auto& dst=data[(j+y)*stride+x+i];
             auto src=pic.pixels[line+x0+i*sx/w];
             dst=hero?mix(dst,src,std::min(blend,i*180/w)):src;
         }
+    }
+}
+void Display::backdrop(const string& id,const Picture& pic,Count now) {
+    constexpr int x=323,w=957,h=610;
+    if (nextArt.empty() || backdropId!=id) {
+        bool initial=nextArt.empty() || backdropId.empty();
+        // 连按时以最后一次实际显示的混合画面为起点，不回跳，也不排队。
+        if (!initial) {
+            if (!fading()) previousArt.swap(nextArt);
+            else if (opacity)
+                for (int i=0;i<w*h;i++) previousArt[i]=mix(previousArt[i],nextArt[i],opacity);
+        }
+        backdropId=id;
+        nextArt.resize(w*h);
+        // 此时尚未绘制文字。每个新目标只需一次裁切、放大和暗色遮罩。
+        image(x,0,w,h,pic,true,0);
+        for (int j=0;j<h;j++) std::copy_n(data+j*stride+x,w,nextArt.data()+j*w);
+        fadeStart=now;
+        opacity=initial?256:0;
+        if (initial) return;
+    }
+    if (fading()) {
+        double t=std::min(1.,double(now>=fadeStart?now-fadeStart:0)/220.);
+        opacity=unsigned(std::lround(256*t*t*(3-2*t)));
+    }
+    for (int j=0;j<h;j++) {
+        auto line=data+j*stride+x;
+        int start=j*w;
+        if (!fading()) std::copy_n(nextArt.data()+start,w,line);
+        else if (!opacity) std::copy_n(previousArt.data()+start,w,line);
+        else for (int i=0;i<w;i++) line[i]=mix(previousArt[start+i],nextArt[start+i],opacity);
     }
 }
 void Display::bar(int x,int y,int w,Count value,Count total) {

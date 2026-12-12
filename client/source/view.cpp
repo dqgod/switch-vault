@@ -41,10 +41,37 @@ string availability(const Game& game,const User& owner) {
 }
 }
 const Picture& App::cover(const Game& item) {
-    if (art.size()>=9 && !art.count(item.id)) art.clear();
+    auto prev=std::find(recentArt.begin(),recentArt.end(),item.id);
+    if (prev!=recentArt.end()) recentArt.erase(prev);
+    else if (recentArt.size()>=12) {
+        art.erase(recentArt.front());
+        recentArt.erase(recentArt.begin());
+    }
+    recentArt.push_back(item.id);
     auto [it,fresh]=art.try_emplace(item.id);
-    if (fresh && device.ns) it->second.load(item.picture());
+    if (fresh && device.ns) {
+        if (!item.icon.empty()) it->second.load(item.icon);
+        else it->second.load(item.picture());
+    }
     return it->second;
+}
+void App::syncShelf() {
+    int n=int(device.games.size());
+    if (shelf.count!=n || (n && shelf.selected()!=selectedGame)) {
+        selectedGame=std::clamp(selectedGame,0,std::max(0,n-1));
+        shelf.reset(selectedGame,n);
+        summaryFor=-1;
+        screen.resetBackdrop();
+    }
+}
+void App::warmCover() {
+    if (!device.ns || device.users.empty() || shelf.count<=Shelf::slots ||
+        shelf.count!=int(device.games.size())) return;
+    // 在空闲帧预读两侧各两张，一轮最多请求一次系统图标。
+    for (int i:{5,-1,6,-2}) {
+        const auto& g=device.games[shelf.gameAt(i)];
+        if (!art.count(g.id)) {cover(g);break;}
+    }
 }
 int App::rows() const {
     switch (page) {
@@ -110,35 +137,50 @@ void App::savePage() {
         return;
     }
     const auto& current=game();
-    auto owner=user();
-    auto versions=history();
-    string latest=online?(versions.empty()?"尚未备份":"服务器最新  "+version(versions.front())):"离线模式";
-    screen.text(58,130,22,latest+"    ·    "+availability(current,owner),accent);
-    screen.gameTitle(current.title);
-    screen.text(58,253,21,current.id+"    ·    "+(current.version.empty()?"版本未知":"游戏 v"+current.version)+
-                "    ·    "+to_string(versions.size())+" 个存档版本",grey);
-    string recent="本机从未备份";
-    for (const auto& v:versions) if (field(v,"deviceId")==deviceId) {
-        recent="本机备份  "+stamp(v);
-        break;
+    // 不在动画的每一帧复制版本列表或读取 SD 卡恢复日志。
+    if (dirty || summaryFor!=selectedGame) {
+        auto versions=history();
+        string latest=online?(versions.empty()?"尚未备份":"服务器最新  "+version(versions.front())):"离线模式";
+        homeLatest=latest+"    ·    "+availability(current,user());
+        // 系统给出的展示版本可能已包含 v、地区或发行标识，照原文显示。
+        homeSummary=current.id+"    ·    "+(current.version.empty()?"版本未知":"游戏版本 "+current.version)+
+                    "    ·    "+to_string(versions.size())+" 个存档版本";
+        homeRecent="本机从未备份";
+        for (const auto& v:versions) if (field(v,"deviceId")==deviceId) {
+            homeRecent="本机备份  "+stamp(v);
+            break;
+        }
+        homeImported.clear();
+        importLabelPending=true;
+        summaryFor=selectedGame;
     }
-    auto imported=last();
-    if (!imported.is_null()) recent+="    ·    上次导入 "+version(imported);
-    screen.text(58,290,19,online?recent:"只读浏览本机资料，连接后可查看历史",grey,780);
+    if (importLabelPending && !animating()) {
+        importLabelPending=false;
+        auto imported=last();
+        if (!imported.is_null()) homeImported="    ·    上次导入 "+version(imported);
+    }
+    screen.text(58,130,22,homeLatest,accent);
+    screen.gameTitle(current.title);
+    screen.text(58,253,21,homeSummary,grey);
+    screen.text(58,290,19,online?homeRecent+homeImported:"只读浏览本机资料，连接后可查看历史",grey,780);
     screen.button(58,344,218,"备份到服务器",row==1);
     screen.button(296,344,190,"版本历史",row==2);
     screen.text(58,444,22,"我的游戏   "+to_string(selectedGame+1)+" / "+to_string(device.games.size()));
     if (device.games.size()>5) screen.text(306,448,17,"ZL / ZR   翻页",grey);
     screen.text(949,445,19,profileName(),grey,268);
-    int first=std::max(0,std::min(selectedGame-2,int(device.games.size())-5));
-    for (int i=first;i<std::min(first+5,int(device.games.size()));i++) {
+    screen.clip(Shelf::left,Shelf::right);
+    for (int col=shelf.column(Shelf::left);col<=shelf.column(Shelf::right-1);col++) {
+        int i=shelf.gameAt(col);
+        if (i<0) continue;
         auto& g=device.games[i];
-        int x=58+236*(i-first);
-        if (i==selectedGame) screen.box(x-5,486,225,140,row==0?accent:grey,15);
+        int x=Shelf::left+Shelf::pitch*col+shelf.scroll;
+        if (x+Shelf::width<=Shelf::left) continue;
         screen.image(x,491,215,130,cover(g),false);
         screen.box(x,584,215,37,panel,6);
         screen.text(x+10,589,19,g.title,i==selectedGame?accent:white,194);
     }
+    screen.clip();
+    screen.outline(Shelf::left+shelf.focus-5,486,Shelf::width+10,140,row==0?accent:grey);
 }
 void App::listPage() {
     auto n=rows();
@@ -154,7 +196,7 @@ void App::listPage() {
     }
     if (page==Settings) {
         screen.text(220,113,18,firmware+"    SD 可用 "+human(free),grey,990);
-        screen.text(325,599,17,"Switch Vault 0.2.3    ·    "+(device.diagnostics.empty()?"设备  "+name:device.diagnostics),grey);
+        screen.text(325,599,17,"Switch Vault 0.2.4    ·    "+(device.diagnostics.empty()?"设备  "+name:device.diagnostics),grey);
     }
     if (!n) {
         screen.text(59,240,24,!online?"请先在设置中连接服务器":page==History?
@@ -312,7 +354,13 @@ void App::details() {
 }
 void App::draw() {
     screen.start();
-    if (page==Home && !device.games.empty()) screen.image(323,0,957,610,cover(game()),true,0);
+    if (page==Home) {
+        syncShelf();
+        const auto now=nowMs();
+        shelf.tick(now);
+        if (!device.games.empty() && !device.users.empty()) screen.backdrop(game().id,cover(game()),now);
+        else screen.resetBackdrop();
+    }
     screen.text(55,29,24,device.users.empty()?"本机用户":user().name,white,236);
     screen.text(299,33,19,"L",grey);
     for (int i=0;i<4;i++) {

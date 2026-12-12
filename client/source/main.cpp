@@ -30,7 +30,6 @@ void App::go(Page dest,int index) {
         index=1;
     open(dest,index);
     dirty=true;
-    if (art.size()>12) art.clear();
 }
 void App::back() {
     installIntent=false;
@@ -139,6 +138,8 @@ void App::activate(int index) {
     case Players:
         idle();user();
         selectedUser=index;selectedGame=0;
+        shelf.reset(0,int(device.games.size()));
+        screen.resetBackdrop();
         saves=nullptr;
         if (online) work("正在读取此玩家的版本",[&]{loadSaves();});
         go(Home);
@@ -325,25 +326,30 @@ void App::input(u64 down,u64 held) {
         }
     }
     if (page==Home) {
+        syncShelf();
         int n=int(device.games.size());
         if (!n || device.users.empty()) {
             if ((down&HidNpadButton_A) || touched(58,389,246,53)) go(Settings);
             return;
         }
         if (n>5 && (down&(HidNpadButton_ZL|HidNpadButton_ZR))) {
-            selectedGame=step(selectedGame,n,(down&HidNpadButton_ZL)?-5:5);
+            shelf.move((down&HidNpadButton_ZL)?-5:5,nowMs());
+            selectedGame=shelf.selected();
             row=0;
             return;
         }
         if (dx || dy) {
-            if (!row && dx) selectedGame=step(selectedGame,n,dx);
+            if (!row && dx) {
+                shelf.move(dx,nowMs());
+                selectedGame=shelf.selected();
+            }
             row=homeFocus(row,dx,dy);
             return;
         }
-        if (touched(58,491,1178,130)) {
-            int first=std::max(0,std::min(selectedGame-2,n-5));
-            int at=first+(tx-58)/236;
-            if (at<n) {selectedGame=at;row=0;}
+        if (ty>=491 && ty<621 && shelf.hit(tx)>=0) {
+            shelf.tap(tx,nowMs());
+            selectedGame=shelf.selected();
+            row=0;
             return;
         }
         if ((down&HidNpadButton_X) || (row==1 && (down&HidNpadButton_A)) || touched(58,344,218,53)) {
@@ -426,16 +432,19 @@ void App::loop() {
             }
             pollConnection(nowMs()-lastInput);
             // 输入和长按仍逐帧响应。静态页面也持续提交新画面供采集端读取。
-            if (dirty || nowMs()-lastDraw>=95) {
+            if (dirty || animating() || nowMs()-lastDraw>=95) {
                 lastDraw=nowMs();
                 draw();
+            } else if (page==Home && !transfer.worker.active && nowMs()-lastInput>=250) {
+                warmCover();
             }
         } catch (const std::exception& e) {
             installIntent=false;
             notice=e.what();dirty=true;
             heldFrom=0;holdArmed=false;
         }
-        svcSleepThread(16000000);
+        // 动画期间由帧缓冲提交限速，避免每帧额外等待 16 ms。
+        if (!animating() || !notice.empty()) svcSleepThread(16000000);
     }
     invalidateCheck();
     if (transfer.worker.active) {
@@ -449,7 +458,7 @@ int main() {
     try {sv::App app; app.loop();return 0;}
     catch (const std::exception& e) {
         consoleInit(nullptr);
-        std::printf("Switch Vault 0.2.3\nStartup failed: %s\nPress A to close\n",e.what());
+        std::printf("Switch Vault 0.2.4\nStartup failed: %s\nPress A to close\n",e.what());
         PadState pad{};
         padConfigureInput(1,HidNpadStyleSet_NpadStandard);
         padInitializeDefault(&pad);

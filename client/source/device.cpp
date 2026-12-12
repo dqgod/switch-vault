@@ -195,6 +195,8 @@ void Device::enumerate() {
         }
     } else diagnostics="无法访问游戏列表，仅显示存档标识";
     auto info=std::make_unique<NsApplicationControlData>();
+    // 复用枚举时已经读入的压缩图标，超出预算的部分按需读取。
+    size_t iconBudget=4*1024*1024;
     for (auto& [app,g]:catalog) {
         g.app=app;g.id=idOf(app);g.title=g.id;
         u64 size=0;
@@ -205,6 +207,11 @@ void Device::enumerate() {
                 g.title=singleLine(titleName(info->nacp,g.id));
                 if (g.title.empty()) g.title=g.id;
                 g.version=singleLine(bounded(info->nacp.display_version));
+                auto length=size-sizeof(NacpStruct);
+                if (length && length<=sizeof(info->icon) && length<=iconBudget) {
+                    g.icon.assign(reinterpret_cast<const char*>(info->icon),length);
+                    iconBudget-=length;
+                }
             }
         }
         games.push_back(std::move(g));

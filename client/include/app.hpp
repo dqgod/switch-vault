@@ -2,6 +2,7 @@
 #include "display.hpp"
 #include "transfer.hpp"
 #include "navigation.hpp"
+#include "shelf.hpp"
 #include "install_system.hpp"
 #include <mutex>
 
@@ -24,6 +25,14 @@ struct App : Navigation {
     Count free=0,nextCheck=0;
     int selectedUser=0,selectedGame=0,historyRow=0,tx=-1,ty=-1;
     PadState pad{};
+    Shelf shelf;
+    std::vector<string> recentArt;
+    string homeLatest,homeSummary,homeRecent,homeImported;
+    bool importLabelPending=false;
+    int summaryFor=-1;
+    bool animating() const {return page==Home && (shelf.moving || screen.fading());}
+    void syncShelf();
+    void warmCover();
     std::map<string,Picture> art;
     std::vector<int> matches;
     void loop();

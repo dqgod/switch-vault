@@ -16,6 +16,7 @@ struct Game {
     std::map<string,FsSaveDataInfo> owners;
     bool shared=false;
     Installation installed;
+    string icon;
     string picture() const;
     Target target(const User&,const string& profile,const string& pin) const;
 };

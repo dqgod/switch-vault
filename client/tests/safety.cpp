@@ -1,5 +1,6 @@
 #include "engine.hpp"
 #include "navigation.hpp"
+#include "shelf.hpp"
 #include <iostream>
 #include <filesystem>
 #include <minizip/zip.h>
@@ -33,7 +34,83 @@ string malformed(const string& path,Json m) {
     require(!zipClose(z,nullptr),"test zip close");
     return name;
 }
+void testShelf() {
+    constexpr int left=58,stepPx=236,width=215;
+    Shelf s;
+    s.reset(2,12);
+    ok(s.first==0 && s.slot==2 && s.selected()==2 && s.focus==2*stepPx && !s.scroll && !s.moving,
+       "shelf opens with third game in first window");
+    ok(s.hit(left-1)==-1 && s.hit(left)==0 && s.hit(left+width-1)==0 &&
+       s.hit(left+width)==-1 && s.hit(left+stepPx-1)==-1 && s.hit(left+stepPx)==1,
+       "shelf touch bounds exclude the full gap between cards");
+    s.tap(left+width,100);
+    ok(s.selected()==2,"shelf gap tap preserves selection");
+    s.tap(left+3*stepPx+20,200);
+    s.tick(360);
+    ok(s.selected()==3 && s.slot==3 && s.focus==3*stepPx && !s.moving,
+       "shelf tap selects the visible game");
+
+    s.reset(0,3);
+    s.move(-1,400);
+    s.tick(560);
+    ok(s.selected()==2 && s.first==0 && !s.scroll && s.focus==2*stepPx && s.hit(left+3*stepPx)==-1,
+       "short shelf wraps focus without scrolling or duplicate cards");
+    s.reset(2,5);
+    s.move(1,600);
+    s.tick(650);
+    const int partialFocus=s.focus;
+    ok(s.moving && s.first==0 && !s.scroll && partialFocus>2*stepPx && partialFocus<3*stepPx,
+       "five-card shelf advances focus on the animation clock");
+    s.move(-1,650);
+    ok(s.focus==partialFocus,"focus reversal starts from last drawn position");
+    s.tick(810);
+    ok(!s.moving && s.selected()==2 && s.focus==2*stepPx && s.first==0 && !s.scroll,
+       "reversed focus settles in 160 ms");
+
+    s.reset(2,6);
+    for (uint64_t ms=1000;ms<1600;ms+=200) {
+        s.move(1,ms);
+        s.tick(ms+160);
+    }
+    ok(s.selected()==5 && s.slot==4 && s.first==1,"sixth game reaches right edge");
+    s.move(1,1600);
+    ok(s.moving && s.selected()==0 && s.first==2 && s.slot==4 &&
+       s.scroll==stepPx && s.focus==4*stepPx,
+       "sixth-to-first wrap starts one card to the right of its destination");
+    s.tick(1650);
+    const int partialScroll=s.scroll;
+    const int visibleX=left+stepPx+partialScroll;
+    ok(s.moving && partialScroll>0 && partialScroll<stepPx &&
+       s.hit(visibleX)==3 && s.hit(visibleX+width)==-1,
+       "shelf hit testing follows moving cards and gaps");
+    s.move(-1,1650);
+    ok(s.scroll==partialScroll && s.focus==4*stepPx && s.first==2,
+       "reversing while scrolling preserves the rendered window and focus");
+    s.tick(1810);
+    ok(!s.moving && !s.scroll && s.first==2 && s.slot==3 && s.selected()==5 && s.focus==3*stepPx,
+       "left returns to sixth game inside the wrapped window");
+    s.move(1,1900);
+    s.tick(2060);
+    ok(s.first==2 && s.selected()==0 && s.gameAt(0)==2 && s.gameAt(1)==3 && s.gameAt(2)==4 &&
+       s.gameAt(3)==5 && s.gameAt(4)==0 && s.hit(left+4*stepPx)==0,
+       "wrapped shelf shows games 3 4 5 6 1 with correct touch mapping");
+    s.move(-1,2100);
+    s.tick(2260);
+    ok(s.first==2 && s.selected()==5 && s.slot==3 && !s.scroll,
+       "left from settled first game keeps wrapped window");
+
+    s.reset(2,12);
+    s.move(-5,2300);
+    s.tick(2460);
+    ok(s.selected()==9 && s.slot==2 && s.focus==2*stepPx && s.gameAt(2)==9 && !s.moving,
+       "ZL wraps by five games preserving the column");
+    s.move(5,2500);
+    s.tick(2660);
+    ok(s.selected()==2 && s.first==0 && s.slot==2 && s.focus==2*stepPx && !s.moving,
+       "ZR wraps by five games preserving the column");
+}
 int main() try {
+    testShelf();
     Navigation nav;
     nav.previous();
     ok(nav.page==Home && nav.row==0,"home back stays on home");
