@@ -73,15 +73,43 @@ if [[ $cmd =~ ^(install|start|upgrade)$ && -e $home/sso.env ]]; then
   file=$home/sso.env
   [[ -f $file && ! -L $file && $(stat -c '%u:%a' "$file") =~ ^0:[46]00$ ]] ||
     die "请将 sso.env 设为 root 持有的普通文件，权限 600 或 400"
+  lan_ip= issuer= callback=
   while IFS= read -r line || [[ -n $line ]]; do
-    [[ -z $line || $line = '#'* || $line =~ ^SSO_(ISSUER|CLIENT_ID|CLIENT_SECRET|SUBJECT|REDIRECT_URI)= ]] ||
-      die "sso.env 仅允许统一登录的五项配置"
+    case "$line" in
+      ''|'#'*|SSO_CLIENT_ID=*|SSO_CLIENT_SECRET=*|SSO_SUBJECT=*) ;;
+      SSO_ISSUER=*) issuer=${line#*=} ;;
+      SSO_REDIRECT_URI=*) callback=${line#*=} ;;
+      SSO_LAN_HTTP_IP=*) lan_ip=${line#*=} ;;
+      *) die "sso.env 含不支持的统一登录配置" ;;
+    esac
   done <"$file"
   unset line
-  ca=/etc/ssl/certs/ca-certificates.crt
-  if [[ -f $home/sso-ca.crt ]]; then ca=$home/sso-ca.crt; fi
-  [[ -s $ca && -f $ca ]] || die "请提供只含可信 CA 公共证书的 sso-ca.crt"
-  sso_args=(--env-file "$file" --mount "type=bind,src=$ca,dst=/etc/ssl/certs/ca-certificates.crt,readonly")
+  sso_args=(--env-file "$file")
+  if [[ -n $lan_ip ]]; then
+    realm=${issuer#"http://$ip/realms/"}
+    [[ $lan_ip = "$ip" && $ip =~ ^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.) &&
+       $issuer = "http://$ip/realms/$realm" && $realm =~ ^[A-Za-z0-9_-]{1,64}$ &&
+       $callback = "$url/sso/callback" ]] ||
+      die "局域网统一登录需要同一内网 IPv4、单一 realm 和本实例端口的 HTTPS 回调"
+  else
+    ca=/etc/ssl/certs/ca-certificates.crt
+    if [[ -f $home/sso-ca.crt ]]; then ca=$home/sso-ca.crt; fi
+    [[ -s $ca && -f $ca ]] || die "请提供只含可信 CA 公共证书的 sso-ca.crt"
+    sso_args+=(--mount "type=bind,src=$ca,dst=/etc/ssl/certs/ca-certificates.crt,readonly")
+  fi
+fi
+network_file=$home/sso.network
+if [[ $cmd =~ ^(install|start|upgrade)$ && ( -e $network_file || -L $network_file ) ]]; then
+  [[ -f $network_file && ! -L $network_file && $(stat -c %u "$network_file") = 0 &&
+     -z $(find "$network_file" -maxdepth 0 -perm /022 -print) ]] ||
+    die "sso.network 必须是 root 所有、组和其他用户不可写的普通文件"
+  mapfile -t networks <"$network_file"
+  [[ ${#networks[@]} = 1 && ${networks[0]} =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$ ]] ||
+    die "sso.network 中只能填写一个 Docker bridge 网络名"
+  network=${networks[0]}
+  [[ $(docker network inspect -f '{{.Name}} {{.Driver}}' "$network" 2>/dev/null) = "$network bridge" ]] ||
+    die "sso.network 指定的 Docker bridge 网络不存在或驱动不匹配"
+  sso_args+=(--network "$network")
 fi
 offline() {
   local dir=$1; shift

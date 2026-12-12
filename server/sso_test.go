@@ -7,6 +7,7 @@ import (
 )
 
 func TestWebSSOIndependentLogin(t *testing.T) {
+	t.Setenv("SSO_LAN_HTTP_IP", "")
 	v, admin := env(t)
 	t.Setenv("SSO_ISSUER", "http://127.0.0.1:1") // no discovery service
 	t.Setenv("SSO_CLIENT_ID", "vault-test")

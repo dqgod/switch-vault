@@ -17,14 +17,7 @@ import (
 
 const lifetime = 5 * time.Minute
 
-var (
-	errLogin = errors.New("OIDC login failed")
-	client   = &http.Client{
-		Timeout: 10 * time.Second,
-		// Never forward a token request to a redirect target.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-)
+var errLogin = errors.New("OIDC login failed")
 
 type transaction struct {
 	state, nonce, verifier string
@@ -33,6 +26,8 @@ type transaction struct {
 
 type Client struct {
 	issuer, subject, cookieName string
+	lanIP                       string
+	httpClient                  *http.Client
 	callback                    *url.URL
 	oauth                       oauth2.Config
 
@@ -50,7 +45,11 @@ func FromEnv(cookieName string) *Client {
 			return nil
 		}
 	}
-	iss, redirect := endpoint(issuer), endpoint(callback)
+	lanIP := os.Getenv("SSO_LAN_HTTP_IP")
+	if lanIP != "" && !validLANConfig(lanIP, issuer, callback) {
+		return nil
+	}
+	iss, redirect := endpoint(issuer, lanIP), endpoint(callback, "")
 	if iss == nil || redirect == nil || iss.RawQuery != "" || redirect.RawQuery != "" ||
 		iss.ForceQuery || redirect.ForceQuery || redirect.EscapedPath() != "/sso/callback" {
 		return nil
@@ -60,15 +59,22 @@ func FromEnv(cookieName string) *Client {
 	}
 	return &Client{
 		issuer: issuer, subject: subject, cookieName: cookieName, callback: redirect,
+		lanIP: lanIP, httpClient: providerClient(lanIP),
 		oauth:   oauth2.Config{ClientID: id, ClientSecret: secret, RedirectURL: callback, Scopes: []string{oidc.ScopeOpenID}},
 		pending: make(map[string]transaction),
 	}
 }
 
-func endpoint(raw string) *url.URL {
+func endpoint(raw, lanIP string) *url.URL {
 	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil || strings.Contains(raw, "#") {
+	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "#\\") {
 		return nil
+	}
+	if lanIP != "" {
+		if u.Scheme != "http" || u.Host != lanIP {
+			return nil
+		}
+		return u
 	}
 	if u.Scheme == "https" || u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1") {
 		return u
@@ -91,18 +97,17 @@ func (c *Client) discover(r *http.Request) error {
 	if c.verifier != nil {
 		return nil
 	}
-	p, err := oidc.NewProvider(oidc.ClientContext(r.Context(), client), c.issuer)
+	p, err := oidc.NewProvider(oidc.ClientContext(r.Context(), c.httpClient), c.issuer)
 	if err != nil {
 		return errLogin
 	}
-	var metadata struct {
-		Keys string `json:"jwks_uri"`
-	}
-	if p.Claims(&metadata) != nil {
+	var metadata map[string]any
+	if p.Claims(&metadata) != nil || c.lanIP != "" && !validLANMetadata(c.lanIP, metadata) {
 		return errLogin
 	}
-	for _, raw := range []string{p.Endpoint().AuthURL, p.Endpoint().TokenURL, metadata.Keys} {
-		u := endpoint(raw)
+	keys, _ := metadata["jwks_uri"].(string)
+	for _, raw := range []string{p.Endpoint().AuthURL, p.Endpoint().TokenURL, keys} {
+		u := endpoint(raw, c.lanIP)
 		if u == nil || u.Scheme != "https" && strings.HasPrefix(c.issuer, "https:") {
 			return errLogin
 		}
@@ -176,7 +181,7 @@ func (c *Client) Verify(w http.ResponseWriter, r *http.Request) error {
 		q.Has("iss") && (len(q["iss"]) != 1 || q.Get("iss") != c.issuer) {
 		return errLogin
 	}
-	ctx := oidc.ClientContext(r.Context(), client)
+	ctx := oidc.ClientContext(r.Context(), c.httpClient)
 	token, err := c.oauth.Exchange(ctx, q.Get("code"), oauth2.VerifierOption(tx.verifier))
 	if err != nil {
 		return errLogin

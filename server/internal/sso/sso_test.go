@@ -18,6 +18,7 @@ const redirect = "https://panel.example/sso/callback"
 
 func configure(t *testing.T, issuer string) {
 	t.Helper()
+	t.Setenv("SSO_LAN_HTTP_IP", "")
 	t.Setenv("SSO_ISSUER", issuer)
 	t.Setenv("SSO_CLIENT_ID", "panel")
 	t.Setenv("SSO_CLIENT_SECRET", "test-secret")
