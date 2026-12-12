@@ -4,6 +4,7 @@ set -Eeuo pipefail
 umask 077
 [[ $(id -u) == 0 && -n ${1:-} ]] || { echo "用法：sudo bash tests/ops.sh 发行目录 [127.0.0.1] [18443]"; exit 2; }
 tests=$(cd "$(dirname "$0")" && pwd)
+initial=$(cd "${4:-$1}" && pwd -P)
 cd "$1"
 ip=${2:-127.0.0.1}
 port=${3:-18443}
@@ -16,14 +17,17 @@ cleanup(){
   if [[ $(docker inspect -f '{{index .Config.Labels "switch-vault.home"}}' "$SV_NAME" 2>/dev/null || :) = "$SV_HOME" ]]; then
     docker rm -f "$SV_NAME" >/dev/null
   fi
-  if [[ -f $SV_HOME/image ]]; then
-    tag=$(<"$SV_HOME/image")
-    [[ $tag =~ ^$SV_NAME:[a-f0-9]{20}$ ]] && docker image rm "$tag" >/dev/null || :
-  fi
+  for file in "$SV_HOME/image" "$root/initial-image"; do
+    if [[ -f $file ]]; then
+      tag=$(<"$file")
+      [[ $tag =~ ^$SV_NAME:[a-f0-9]{20}$ ]] && docker image rm "$tag" >/dev/null 2>&1 || :
+    fi
+  done
   [[ $(realpath "$root") =~ ^/tmp/sv-test-[a-zA-Z0-9]{8}$ ]] && rm -rf -- "$root"
 }
 trap cleanup EXIT
-./vaultctl install "$ip" "$port"
+"$initial/vaultctl" install "$ip" "$port"
+cp "$SV_HOME/image" "$root/initial-image"
 [[ $(stat -c %a "$SV_HOME/initial-password") == 600 && ! -e $SV_DATA/.initial ]]
 [[ $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}} {{.Config.User}} {{.HostConfig.ReadonlyRootfs}}' "$SV_NAME") == "unless-stopped 65532:65532 true" ]]
 url="https://$ip:$port"
@@ -57,5 +61,15 @@ trap cleanup EXIT
 if ./vaultctl restore "${archives[0]}" "$root/restored"; then echo "未拦截非空目标"; exit 1; fi
 ./vaultctl upgrade
 ./vaultctl verify
+python3 "$tests/ops_data.py" restore "$port" "$root"
+python3 - "$SV_DATA/vault.db" <<'PY'
+from pathlib import Path
+import sqlite3,sys
+db=sqlite3.connect(Path(sys.argv[1]).as_uri()+"?mode=ro",uri=True)
+assert db.execute("PRAGMA user_version").fetchone()==(2,)
+assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)
+db.close()
+print("PASS Linux schema v2 及升级后数据核对")
+PY
 request -b "$root/cookies" "$url/api/v1/profiles" | grep -q '隔离测试'
 echo "PASS Linux Docker 生命周期、认证、持久化、备份与空目录恢复"

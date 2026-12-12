@@ -1,4 +1,5 @@
 #include "transfer.hpp"
+#include "reports.hpp"
 
 namespace sv {
 void Worker::run(void* ptr) {
@@ -56,14 +57,31 @@ void Transfer::load() {
     }
     job=std::move(saved);
 }
-void Transfer::report(const Api& api,const string& state,const string& message) const {
+void Transfer::report(const Api& api,const string& state,const string& message) {
     try {
         if (api.pin!=field(job,"server") || hash(api.token)!=field(job,"device")) return;
         const auto name=field(job,"title")+(job.contains("plan")?" · 安装暂存":"");
-        api.request("PUT","/device-tasks/"+objectId(field(job,"task")),
-          {{"kind","download"},{"name",singleLine(name,128)},{"size",total()},
+        const Json payload={{"kind","download"},{"name",singleLine(name,128)},{"size",total()},
            {"offset",bytes.load()},{"speed",speed.load()},{"status",state},
-           {"gameId",field(job,"id")},{"message",singleLine(message,240)}});
+           {"gameId",field(job,"id")},{"message",singleLine(message,240)}};
+        // 高位记录持久化的重试次数，低位按本轮发送顺序增长，末位专留取消。
+        const Count seq=(job.value("reportCycle",Count(0))<<32) +
+                        (state=="canceled"?Count(0xffffffff):++reportCount);
+        const Json item={{"id",job.at("task")},{"server",api.pin},{"credential",job.at("device")},
+                         {"payload",payload},{"sequence",seq}};
+        const bool checkpoint=state!="active" && state!="checking";
+        Journal outbox(home+"/reports");
+        bool queued=false;
+        if (checkpoint) {
+            try { queueReport(outbox,item); queued=true; }
+            catch (...) {} // SD 记录失败时仍尝试当场上报，保留下载结果。
+        }
+        api.request("PUT",reportPath(item),payload);
+        if (queued) {
+            auto queue=outbox.latest();
+            auto it=std::find(queue.begin(),queue.end(),item);
+            if (it!=queue.end()) {queue.erase(it);outbox.put(queue);}
+        }
     } catch (...) {}
 }
 void Transfer::start(const Api& api,const Json& game) {
@@ -108,6 +126,10 @@ void Transfer::begin(const Api& api,const Json& game,const ContentPlan* plan,con
         next["installUser"]=user;
     }
     next["task"]=fresh?operation():objectId(field(job,"task"));
+    Count cycle=fresh?0:job.value("reportCycle",Count(0));
+    require(cycle<0x7fffffff,"任务重试次数异常，请核对下载记录");
+    next["reportCycle"]=cycle+1;
+    reportCount=0;
     next["server"]=api.pin;
     next["device"]=hash(api.token);
     next["verifiedLocal"]=false;

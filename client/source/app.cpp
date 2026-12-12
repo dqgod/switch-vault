@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "reports.hpp"
 
 namespace sv {
 namespace {
@@ -8,10 +9,10 @@ Json uploadReports(const Api& endpoint,const string& device,const Json& queue,
     for (const auto& item:queue) {
         if (stop && stop->load()) return queue;
         try {
-            if (field(item,"device")!=device || field(item,"server")!=endpoint.pin) {
+            if (!reportMatches(item,endpoint.pin,device,endpoint.token)) {
                 left.push_back(item);continue;
             }
-            endpoint.request("PUT","/device-tasks/"+objectId(field(item,"id")),item.at("payload"));
+            endpoint.request("PUT",reportPath(item),item.at("payload"));
             if (!field(item,"release").empty())
                 endpoint.request("POST","/saves/"+objectId(field(item,"release"))+"/release",item.at("body"));
         } catch (...) { left.push_back(item); }
@@ -31,6 +32,7 @@ void App::work(const string& label,const std::function<void()>& fn) {
     worker.start(fn);
     auto started=nowMs();
     while (!worker.ended()) {
+        keepAwake(true);
         if (!appletMainLoop()) {
             quit=true;
             break;
@@ -45,7 +47,8 @@ void App::work(const string& label,const std::function<void()>& fn) {
             stage=phase;position=phaseOffset;total=phaseTotal;
         }
         screen.text(246,269,33,stage.empty()?label:stage,white,790,2);
-        screen.text(248,369,21,"请保持主机唤醒。完成前请勿关闭应用。",grey);
+        screen.text(248,369,21,awake.active?"任务期间防休眠。完成前请勿手动休眠或关闭应用。":
+                    "请保持主机唤醒。完成前请勿关闭应用。",grey);
         screen.box(245,428,790,6,pale,3);
         auto at=(nowMs()-started)%1800;
         if(total){
@@ -205,6 +208,7 @@ void App::pollConnection(Count quietMs) {
             nextCheck=nowMs()+30000;
             const bool revoked=error.find("授权失效")!=string::npos;
             const bool changed=error.find("证书指纹")!=string::npos;
+            if (error.find("协议不兼容")!=string::npos) status="协议不兼容，请升级";
             if (revoked || changed) {
                 status=revoked?"授权已撤销":"证书已变化";
                 profiles=bindings=saves=games=nullptr;
@@ -267,16 +271,12 @@ void App::pollConnection(Count quietMs) {
     update=std::move(state);
 }
 void App::report(const Json& job,const string& state) {
-    auto queue=outbox.latest();
-    if (queue.is_null()) queue=Json::array();
     const auto& key=job.at("target");
     Json payload={{"kind","restore"},{"name",field(key,"titleId")},{"size",0},{"offset",0},
                   {"status",state},{"message",state=="done"?"写后复核完成":"已核实原进度"}};
-    queue.push_back({{"id",job.at("op")},{"server",key.at("server")},{"device",deviceId},{"payload",payload},
+    queueReport(outbox,{{"id",job.at("op")},{"server",key.at("server")},{"device",deviceId},{"payload",payload},
                      {"release",state=="done"?field(job,"previous"):""},
                      {"body",{{"userId",key.at("userId")},{"replacementId",job.at("point")}}}});
-    outbox.put(queue);
-    if (online) syncReports();
 }
 void App::backup() {
     idle();requireOnline();
@@ -387,6 +387,8 @@ void App::importSave() {
     const auto t=target();
     auto save=mountSave(t,user());
     Restore r{home,t,save};
+    r.device=deviceId;
+    r.onResult=[this](const Json& job,const string& state){report(job,state);};
     require(r.pending().latest().is_null(),"请先处理未完成的恢复任务");
     auto before=last();
     work("正在核实目标、保护原档并导入",[&]{
@@ -426,9 +428,11 @@ void App::importSave() {
             if (!protectionId.empty()) {
                 try {
                     const bool unresolved=!pending.is_null();
-                    api.request("PUT","/device-tasks/"+protectionId,{{"kind","restore"},{"name",t.id},
+                    Json outcome={{"kind","restore"},{"name",t.id},
                         {"size",0},{"offset",0},{"status",unresolved?"pending":"failed"},
-                        {"message",unresolved?"导入中断，请保留本地副本并在主机核对":"导入已停止，未提交或已回滚"}});
+                        {"message",unresolved?"导入中断，请保留本地副本并在主机核对":"导入已停止，未提交或已回滚"}};
+                    queueReport(outbox,{{"id",protectionId},{"server",api.pin},{"device",deviceId},{"payload",outcome}});
+                    if (online) syncReports();
                 } catch (...) {}
             }
             try {if (exists(path)) erase(path);} catch (...) {}
@@ -437,7 +441,7 @@ void App::importSave() {
         auto job=last();
         notice="已导入 v"+to_string(job.at("version").get<int>())+"，导入前进度在 v"+
             to_string(job.at("pointVersion").get<int>())+"。在版本历史按 X 可撤销。";
-        try {report(job,"done");} catch (...) {notice+=" 结果尚未上报。";}
+        try {syncReports();} catch (...) {notice+=" 结果尚未上报。";}
         try {
             erase(path);
             if (!before.is_null() && field(before,"op")!=field(job,"op")) {
@@ -458,11 +462,22 @@ void App::recover(bool allow) {
         if (owner.key!=field(info,"userId") || g.id!=field(info,"titleId")) continue;
         auto t=g.target(owner,field(info,"profileId"),field(info,"server"));
         Restore r{home,t,mountSave(t,owner)};
-        if (!allow) focus={{"user",owner.name},{"title",g.title},{"save",g.id}};
+        r.onResult=[this](const Json& job,const string& state){report(job,state);};
+        if (!allow) focus={{"user",owner.name},{"title",g.title},{"save",g.id},{"op",pending.at("op")}};
+        else {
+            require(field(focus,"op")==field(pending,"op") && hexId(field(focus,"reviewed")),
+                    "恢复记录已变化，请返回任务页重新核对");
+            r.reviewed=field(focus,"reviewed");
+        }
         work("正在离线核对本机进度",[&]{
-            notice=r.resolve(allow);
-            auto j=pending; pending=r.pending().latest();
-            report(j,r.last().latest()==j?"done":"failed");
+            require(r.pending().latest()==pending,"恢复记录已变化，请重启客户端重新核对");
+            try {notice=r.resolve(allow);}
+            catch (...) {
+                if (!allow && !r.reviewed.empty()) focus["reviewed"]=r.reviewed;
+                throw;
+            }
+            pending=r.pending().latest();
+            nextCheck=0;
         });
         go(Tasks);
         return;

@@ -15,9 +15,7 @@ string Game::picture() const {
     ++iconReads;
     return app ? "test-color:"+string(1,char(app)) : string{};
 }
-Target Game::target(const User& u,const string& p,const string& pin) const {
-    return {u.key,p,id,title,version,"0000000000000001",pin};
-}
+void exclusive();
 Journal Restore::last() const {++journalReads;return Journal("isolated");}
 void App::activate(int index){activated=index;}
 void App::command(Command){throw std::runtime_error("unexpected command");}
@@ -78,6 +76,29 @@ void draw(App& a,u64 dt=0) {
     ++draws;
 }
 void settle(App& a){draw(a);draw(a,300);}
+void preflight() {
+    scenario="preflight ownership and foreground process";
+    App a;seed(a,1);
+    auto blocked=[&](auto attempt,const string& message){
+        try {attempt();}
+        catch (const std::runtime_error& e) { EXPECT(string(e.what()).find(message)!=string::npos);return; }
+        EXPECT(false);
+    };
+    const auto original=a.target();
+    EXPECT(original.saveDataId=="0000000000000001");
+    auto other=a.user();other.key=hash("other");
+    blocked([&]{a.game().target(other,"p","");},"请先用此用户进入游戏保存一次");
+    auto& game=a.device.games.front();
+    game.owners.clear();
+    blocked([&]{a.target();},"请先用此用户进入游戏保存一次");
+    game.shared=true;
+    blocked([&]{a.target();},"设备共享档");
+    frontProcess=2;
+    blocked([]{exclusive();},"请先完全关闭游戏");
+    frontProcess=1;
+    exclusive();
+    EXPECT(journalReads==0 && activated==-1);
+}
 u32 pixel(int x,int y){return framebufferPixels[y*1280+x];}
 u32 coverColor(int index) {
     int id=index+1;
@@ -123,6 +144,10 @@ void navigation() {
     key(a,downKey);settle(a);home(a,5,2);
     key(a,HidNpadButton_Plus);draw(a);EXPECT(a.page==ConfirmExit);
     key(a,HidNpadButton_B);settle(a);home(a,5,2);
+    key(a,HidNpadButton_Plus);key(a,leftKey);draw(a);EXPECT(a.row==2);
+    key(a,HidNpadButton_A);draw(a);EXPECT(a.page==Home && a.awake.minutes(testFrameTime)==30);
+    key(a,HidNpadButton_Plus);tap(a,975,537);draw(a);
+    EXPECT(a.page==Home && !a.awake.manual(testFrameTime));
 }
 void touches() {
     // 第五格向右滚动 80ms 时，首卡尚未完全离开。刻意等到动画理论结束时
@@ -237,7 +262,7 @@ void transitions() {
 }
 
 int main() try {
-    navigation();touches();cache();transitions();
+    preflight();navigation();touches();cache();transitions();
     std::cout<<"PASS offline UI, draws="<<draws<<", checks="<<assertions<<"\n";
     return 0;
 } catch(const std::exception& error) {

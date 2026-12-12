@@ -7,7 +7,7 @@ namespace sv {
 enum Page { Home, Library, Tasks, Settings, Players, Pair, Profiles, History, Import, GameDetails,
             AbortDownload, Recover, Forget, ConfirmExit, InstallReview };
 enum class Command { Search,Refresh,Undo,Compare,Continue,Cancel,Check,Discard,Inspect,Back };
-inline int choices(Page p){return p==GameDetails ? 3 : 2;}
+inline int choices(Page p){return p==GameDetails || p==ConfirmExit ? 3 : 2;}
 inline bool modal(Page p) {
     return p==Pair || p==Import || p==GameDetails || p==AbortDownload ||
            p==Recover || p==Forget || p==ConfirmExit || p==InstallReview;

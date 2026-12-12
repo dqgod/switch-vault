@@ -135,19 +135,26 @@ void Restore::write(const string& path,const Tree& next,const string& before,boo
 }
 void Restore::completed(const Json& job) {
     last().put(job);
+    finish(job,"done");
+}
+void Restore::finish(const Json& job,const string& state) {
+    // 任务结果先写入本地补报队列，恢复记录最后清除。两者之间中断可安全重放。
+    if (onResult) onResult(job,state);
     pending().put(nullptr);
 }
-void Restore::rollback(const Json& job) {
+void Restore::rollback(const Json& job,const string& reviewedIdentity) {
     require(job.at("target")==target.key(),"恢复对象已改变，请保留本地副本");
     auto path=home+"/"+objectId(field(job,"op"))+".original.zip";
     require(fileHash(path)==job.at("zipHash"),"本地恢复副本损坏，已锁定写入");
     auto original=inspect(path,target.id);
     require(original.identity()==job.at("before"),"恢复副本与任务不符");
     auto currentTree=current();
+    require(reviewedIdentity.empty() || reviewedIdentity==currentTree.identity(),"确认期间进度已改变，请重新核对");
     if (currentTree.nodes!=original.nodes) write(path,original,currentTree.identity());
-    pending().put(nullptr);
+    finish(job,"failed");
 }
 string Restore::resolve(bool allowLocalRollback) {
+    if (!allowLocalRollback) reviewed.clear();
     auto job=pending().latest();
     if (job.is_null()) return "没有未完成的导入";
     require(job.at("target")==target.key(),"请先切换到发生中断时的用户、游戏和档案");
@@ -157,33 +164,58 @@ string Restore::resolve(bool allowLocalRollback) {
         return "已核实上次导入完整，恢复点 v"+to_string(job.at("pointVersion").get<int>());
     }
     if (actual==job.at("before")) {
-        pending().put(nullptr);
+        finish(job,"failed");
         return "原进度完整，未发生更改";
     }
-    require(allowLocalRollback,"进度与两份记录均不同。请核对是否又玩过游戏，再决定是否离线回滚");
-    rollback(job);
+    if (!allowLocalRollback) {
+        reviewed=actual;
+        throw std::runtime_error("进度与两份记录均不同。请核对是否又玩过游戏，再决定是否离线回滚");
+    }
+    require(reviewed==actual,"确认期间进度已改变，请重新核对");
+    rollback(job,reviewed);
     return "已从 SD 卡恢复原档并重新核实";
 }
 void Restore::run(const Json& selected,const string& incoming,Count free,const Protect& protect) {
+    reviewed.clear();
     require(pending().latest().is_null(),"请先处理未完成的恢复任务");
+    const auto key=target.key();
     require(selected.at("profileId")==target.profile && selected.at("titleId")==target.id &&
             selected.at("saveType")=="account" && selected.at("available")==true &&
             selected.at("deleted")==false,"源版本与目标用户、游戏或类型不匹配");
     require(lower(target.id)!="010000000000f000","合成测试档禁止写入");
-    objectId(field(selected,"id"));
+    auto source=objectId(field(selected,"id"));
+    require(!selected.contains("saveId") || field(selected,"saveId")==source,"存档版本标识不一致");
     require(selected.at("version").is_number_integer() && selected.at("version")>0,"存档版本号无效");
     require(length(incoming)<=maxZip && length(incoming)==selected.at("size") && fileHash(incoming)==selected.at("archiveSha256"),
             "下载的 ZIP 不完整或已损坏");
     auto next=inspect(incoming,target.id);
-    string op=operation(),local=home+"/"+op+".original.zip";
+    // 保护副本已上传但响应丢失时，重试必须沿用相同操作号和完全相同的 ZIP。
+    Journal receipt(home+"/protect-"+hash(key.dump()));
+    const auto retry=receipt.latest();
+    const auto previous=last().latest();
+    string op,local,localDigest;
     Tree original;
     mount(Access::Preflight,[&](const string& root,Count capacity){
         require(capacity && next.bytes<=capacity,"目标存档容量不足或未确认");
         original=scan(root);
+        require(!original.nodes.empty(),"此用户还没有本机进度，请先进入游戏保存一次");
+        const auto identity=hash(Json::array({key,device,target.title,target.version,original.identity(),
+                source,selected.at("version"),selected.at("archiveSha256")}).dump());
+        if (field(retry,"identity")==identity && field(retry,"op")!=field(previous,"op")) {
+            op=objectId(field(retry,"op"));
+            local=home+"/"+op+".original.zip";
+            localDigest=field(retry,"sha");
+            require(exists(local) && hexId(localDigest) && fileHash(local)==localDigest &&
+                    inspect(local,target.id).nodes==original.nodes,"上次保护副本异常，请保留现场，未写入");
+            return;
+        }
         require(free>=original.bytes+16*MiB,"无法保留本地恢复副本，请清理 SD 卡");
+        op=operation();local=home+"/"+op+".original.zip";
         pack(root,local,original,original.manifest(target.id,target.version,"导入前自动备份"));
+        localDigest=fileHash(local);
+        receipt.put({{"identity",identity},{"op",op},{"sha",localDigest}});
     });
-    string localDigest=fileHash(local);
+    require(!op.empty() && target.key()==key,"无法核实原进度或用户，未写入");
     // 自动备份必须是本次操作独立产生的可用版本，不能把导入目标当成恢复点。
     auto point=protect(op,local);
     require(point.at("protected")==true && point.at("profileId")==target.profile &&
@@ -192,21 +224,23 @@ void Restore::run(const Json& selected,const string& incoming,Count free,const P
             point.at("size")==length(local) && point.at("id")!=selected.at("id") &&
             point.at("version").is_number_integer() && point.at("version")>selected.at("version"),
             "服务器未确认独立的自动备份，已停止写入");
-    auto previous=last().latest();
-    Json job={{"op",op},{"target",target.key()},{"before",original.identity()},{"after",next.identity()},
+    Json job={{"op",op},{"target",key},{"before",original.identity()},{"after",next.identity()},
               {"zipHash",localDigest},{"point",objectId(field(point,"id"))},{"pointVersion",point.at("version")},
               {"source",objectId(field(selected,"id"))},{"version",selected.at("version")},
               {"previous",field(previous,"point")}};
-    require(current().nodes==original.nodes && fileHash(local)==localDigest &&
+    require(target.key()==key && current().nodes==original.nodes && fileHash(local)==localDigest &&
             fileHash(incoming)==selected.at("archiveSha256") && pending().latest().is_null(),
             "备份后文件或任务已变化，已取消导入");
+    // 两个槽都要记录这次操作。只损坏一份时不能退回上次已清空的状态。
     pending().put(job);
+    pending().put(job);
+    receipt.put(nullptr);
     bool started=false;
     try {
         write(incoming,next,original.identity(),&started);
     } catch (const std::exception& e) {
         if (!started) {
-            pending().put(nullptr);
+            finish(job,"failed");
             throw;
         }
         string reason=e.what();

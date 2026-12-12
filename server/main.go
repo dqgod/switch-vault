@@ -37,22 +37,20 @@ import (
 	"unicode/utf8"
 )
 
-const version = "0.2.0-dev"
+const version = "0.2.1-dev"
 
 //go:embed schema.sql
 var schema string
 
 type M = map[string]any
 type vault struct {
-	db       *sql.DB
-	dir, fp  string
-	mu       sync.Mutex
-	code     string
-	expiry   time.Time
-	attempts int
-	logins   map[string][]time.Time
-	uploads  sync.Map
-	hasher   chan struct{}
+	db      *sql.DB
+	dir, fp string
+	mu      sync.Mutex
+	pairingState
+	logins  map[string][]time.Time
+	uploads sync.Map
+	hasher  chan struct{}
 }
 
 var validID = regexp.MustCompile("^[a-f0-9]{32}$")
@@ -218,14 +216,19 @@ func openVault(dir, ip, password string) *vault {
 	v.db.SetMaxOpenConns(1)
 	v.exec("PRAGMA foreign_keys=ON;PRAGMA busy_timeout=5000;PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL")
 	revision := v.num("PRAGMA user_version")
-	if revision > 1 {
+	if revision > 2 {
 		panic("数据库版本过新，禁止降级")
 	}
-	if revision < 1 {
+	if revision < 2 {
 		tx, e := v.db.Begin()
 		must(e)
 		defer tx.Rollback()
-		_, e = tx.Exec(schema)
+		if revision < 1 {
+			_, e = tx.Exec(schema)
+			must(e)
+		}
+		// 原有任务从 0 开始，仍接受没有序号的旧客户端。
+		_, e = tx.Exec("ALTER TABLE tasks ADD COLUMN sequence INTEGER NOT NULL DEFAULT 0; PRAGMA user_version=2")
 		must(e)
 		must(tx.Commit())
 	}

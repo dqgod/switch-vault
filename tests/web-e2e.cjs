@@ -151,6 +151,63 @@ async function upload(file,task=false) {
   await $('#filePick').setInputFiles(file);
   await next();
 }
+async function auditChecks(task,uploadId) {
+  // 通过真实 HEAD 请求将原任务推到最近 300 条以外。所有请求仅使用本次隔离服务和合成记录。
+  for (let i=0;i<305;i++) {
+    const r = await page.request.head(origin+'/api/v1/uploads/'+uploadId);
+    assert.equal(r.status(),200);
+    await r.dispose();
+  }
+  const recent = await api('logs');
+  assert.equal(recent.length,300);
+  assert.equal(recent.some(l=>l.action.includes(task)),false);
+  // 状态时效由服务端判定，不修改客户端或服务器的系统时钟。
+  const deadline=Date.now()+35000;
+  for (;;) {
+    const job = (await api('tasks')).find(t=>t.id===task);
+    assert.equal(job.status,'active');
+    assert.equal(job.offset,1024);
+    if (job.stale) break;
+    assert.ok(Date.now()<deadline,'设备下载没有进入待更新状态');
+    await page.waitForTimeout(750);
+  }
+  await act('go:tasks');
+  const row = $('#jobs .job').filter({hasText:task});
+  await row.getByText('状态待更新',{exact:true}).waitFor();
+  assert.doesNotMatch(await row.innerText(),/\/秒/);
+  await act('taskLog:'+task);
+  await show('#logRows tbody');
+  assert.equal(await $('#logSearch').inputValue(),task);
+  assert.equal(await $('#logRows tbody tr').count(),1);
+  assert.match(await $('#logRows').innerText(),/download active/);
+  assert.equal(await $('[data-act=nextLogs]').isDisabled(),true);
+  await $('#logSearch').fill('HEAD uploads/');
+  await page.waitForFunction(()=>document.querySelectorAll('#logRows tbody tr').length===50);
+  const ids=()=>$('#logRows td:last-child').allTextContents();
+  const page1 = await ids();
+  assert.equal(new Set(page1).size,50);
+  await act('nextLogs');
+  await page.getByText(/第 2 页 · 本页 50 条/).waitFor();
+  assert.equal(new Set([...page1,...await ids()]).size,100);
+  await act('prevLogs');
+  await page.getByText(/第 1 页 · 本页 50 条/).waitFor();
+  assert.deepEqual(await ids(),page1);
+  await $('#logSearch').fill('%_');
+  await page.getByText('没有匹配的日志').waitFor();
+  await $('#logSearch').fill('unpublished-test');
+  await $('#logSearch').fill(task.toUpperCase());
+  await show('#logRows tbody');
+  assert.ok((await $('#logRows tbody').textContent()).includes(task));
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  assert.equal(await $('#logRows').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+  if (screenshots) await $('#auditPanel').screenshot({path:path.join(screenshots,'web-audit-mobile.png')});
+  await page.setViewportSize({width:1440,height:900});
+  await $('#logSearch').fill('');
+  await page.waitForFunction(()=>document.querySelectorAll('#logRows tbody tr').length===50);
+  if (screenshots) await $('#auditPanel').screenshot({path:path.join(screenshots,'web-audit.png')});
+  info('OPS-03 设备下载状态待更新、旧任务检索、稳定翻页、字面搜索和移动布局通过');
+}
 async function run() {
   await start();
   browser = await chromium.launch({channel:process.env.SV_BROWSER || 'chrome',headless:true});
@@ -187,6 +244,12 @@ async function run() {
   const pair = await page.request.post(origin+'/api/v1/devices/pair',{data:{code,name:'模拟设备 A'}});
   assert.equal(pair.status(),200);
   const d = await pair.json();
+  const task = crypto.randomBytes(16).toString('hex');
+  const posted = await page.request.put(origin+'/api/v1/device-tasks/'+task,{
+    headers:{Authorization:'Bearer '+d.token},
+    data:{kind:'download',name:'合成下载',status:'active',size:8192,offset:1024,speed:2048},
+  });
+  assert.equal(posted.status(),200);
   await next();
   await act('access:'+p.id);
   await byAct('allow').click();
@@ -444,8 +507,7 @@ async function run() {
   await shot('mobile');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.setViewportSize({width:1440,height:900});
-  await act('go:settings');
-  await show('#logRows tbody');
+  await auditChecks(task,nsz.id);
   await act('configure');
   await $('#name').fill('家庭服务器');
   await $('#days').fill('14');

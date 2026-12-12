@@ -70,6 +70,31 @@ def synthetic_transfer():
     return struct.pack("<4sIII", b"PFS0", len(files), len(names), 0) + table + names + payload
 
 
+def check_rotated_tls(client, directory, original_pin):
+    # 只完成第二个回环端点的 TLS 握手。不得打印或落盘任何请求内容。
+    cert = directory / "alternate/server.crt"
+    if hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text("ascii"))).hexdigest() == original_pin:
+        raise RuntimeError("第二端点意外复用了原始证书")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, directory / "alternate/server.key")
+    with socket.socket() as endpoint:
+        endpoint.bind(("127.0.0.1", 0))
+        endpoint.listen(1)
+        endpoint.settimeout(10)
+        client.stdin.write(f"{endpoint.getsockname()[1]}\n")
+        client.stdin.flush()
+        conn, _ = endpoint.accept()
+        with conn:
+            conn.settimeout(10)
+            with context.wrap_socket(conn, server_side=True) as tls:
+                if not tls.version():
+                    raise RuntimeError("第二端点没有完成 TLS 握手")
+                # 必须读到 EOF。超时、握手错误和任一应用字节都不能算成功。
+                if tls.recv(1) != b"":
+                    raise RuntimeError("原生客户端向证书不一致的端点发送了应用数据")
+    print("OK changed certificate: TLS handshake completed, zero HTTP bytes received", flush=True)
+
+
 def coordinate(port, directory, password, executable):
     certificate = directory / "vault/server.crt"
     ssl_context = ssl.create_default_context(cafile=str(certificate))
@@ -130,12 +155,33 @@ def coordinate(port, directory, password, executable):
             closed_port.bind(("127.0.0.1", 0))
             client.stdin.write(f"{port} {fingerprint} {code} {closed_port.getsockname()[1]}\n")
             client.stdin.flush()
+            checked_rotation = False
             for line in client.stdout:
-                if line.strip() == "CHECK_ADMIN":
+                if line.strip() == "CHECK_ROTATED_TLS":
+                    check_rotated_tls(client, directory, fingerprint)
+                    checked_rotation = True
+                elif line.strip() == "CHECK_ADMIN":
                     submit_external()
+                elif line.strip() == "CHECK_SECOND_DEVICE":
+                    [primary] = request("GET", "devices")
+                    [shared] = request("GET", "profiles")
+                    challenge = request("POST", "pairing-codes")["code"]
+                    secondary = request("POST", "devices/pair", {"code": challenge, "name": "隔离测试机 B"})
+                    if primary["id"] == secondary["id"]:
+                        raise RuntimeError("两台隔离设备的身份重复")
+                    client.stdin.write(secondary["token"] + "\n")
+                    client.stdin.flush()
+                    continue
+                elif line.strip() == "CHECK_GRANT_B":
+                    request("PUT", f"profiles/{shared['id']}/devices/{secondary['id']}")
+                elif line.strip() == "CHECK_PROTECTED_DELETE":
+                    [point] = [v for v in request("GET", "saves") if v["version"] == 6]
+                    if not point["protected"] or point["deviceId"] != primary["id"]:
+                        raise RuntimeError("交错写入后没有定位到 A 的独立保护点")
+                    for _ in range(2):
+                        request("DELETE", "saves/" + point["id"], status=409)
                 elif line.strip() == "CHECK_REVOKE":
-                    devices = request("GET", "devices")
-                    request("DELETE", "devices/" + devices[0]["id"])
+                    request("DELETE", "devices/" + primary["id"])
                 else:
                     print(line.rstrip(), flush=True)
                     continue
@@ -143,6 +189,8 @@ def coordinate(port, directory, password, executable):
                 client.stdin.flush()
             if client.wait(timeout=30):
                 raise RuntimeError("原生协议联调失败")
+            if not checked_rotation:
+                raise RuntimeError("未执行证书变化检查")
         finally:
             if client.poll() is None:
                 client.terminate()
@@ -161,6 +209,10 @@ def exercise(work, server):
         port = s.getsockname()[1]
     password = secrets.token_hex(18)
     (directory / "password").write_text(password, encoding="ascii")
+    # -verify 仅初始化另一份临时数据并退出，不运行第二个 HTTP 服务。
+    subprocess.run([server, "-verify", "-data", "alternate", "-ip", "127.0.0.1",
+                    "-password-file", "password"], cwd=directory, timeout=20,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     with subprocess.Popen([server, "-ip", "127.0.0.1", "-listen", f"127.0.0.1:{port}",
                            "-data", "vault", "-password-file", "password"],
                           cwd=directory, stderr=subprocess.DEVNULL) as proc:
@@ -169,6 +221,7 @@ def exercise(work, server):
                 if proc.poll() is not None:
                     raise RuntimeError("Go 服务未启动")
                 if (directory / "vault/server.crt").exists():
+                    (directory / "password").unlink(missing_ok=True)
                     try:
                         coordinate(port, directory, password, work / "protocol.exe")
                         break

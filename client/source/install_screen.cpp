@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "reports.hpp"
 #include <optional>
 namespace sv {
 std::optional<InstallReport> reviewInterruptedSd(const Api&,const Json&,const User&,const Json&,const InstallProgress&);
@@ -90,13 +91,8 @@ void App::executeInstallation(bool verifyOnly){
       try {
         Json data={{"kind","install"},{"name",singleLine(field(job,"title"),100)},{"size",0},
                    {"offset",0},{"status",status},{"gameId",field(job,"id")},{"message",singleLine(result,210)}};
-        try{
-            if(!online)throw std::runtime_error("离线");
-            api.request("PUT","/device-tasks/"+task,data);
-        }catch(...){
-            auto q=outbox.latest();if(q.is_null())q=Json::array();
-            q.push_back({{"id",task},{"server",api.pin},{"device",deviceId},{"payload",data}});outbox.put(q);
-        }
+        queueReport(outbox,{{"id",task},{"server",api.pin},{"device",deviceId},{"payload",data}});
+        if(online)syncReports();
       }catch(...){reportDeferred=true;}
     };
     bool succeeded=false;

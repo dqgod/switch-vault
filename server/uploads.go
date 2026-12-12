@@ -15,6 +15,25 @@ import (
 const taskSelect = "SELECT *, 'upload' AS kind,'' AS deviceId FROM uploads "
 
 func (v *vault) task(id string) M { x := v.one(taskSelect+"WHERE id=?", id); need(x != nil); return x }
+
+func requireLiveUpload(t M) {
+	if t["status"] != "done" && t["status"] != "checking" && t["expiresAt"].(string) <= now() {
+		fail(410, "expired", "上传任务已过期，请从游戏库重新上传")
+	}
+}
+
+// 原任务成功后，正式文件也可能缺失或已经隔离。不能把复用结果当成修复成功。
+func (v *vault) availableGame(g M) M {
+	if g != nil && g["available"] == true {
+		stat, err := os.Stat(v.path("games", g["id"].(string)))
+		if err == nil && stat.Mode().IsRegular() && stat.Size() == g["size"] {
+			return g
+		}
+	}
+	fail(409, "game_unavailable", "同一游戏文件已入库，但服务器原件不可用。请核查存储或从备份还原。")
+	return nil
+}
+
 func (v *vault) uploadLock(key string) func() {
 	x, _ := v.uploads.LoadOrStore(key, &sync.Mutex{})
 	mu := x.(*sync.Mutex)
@@ -37,10 +56,18 @@ func (c *call) newUpload() any {
 	name := clean(b.Name, 255)
 	ext := strings.ToLower(filepath.Ext(name))
 	check((ext == ".nsp" || ext == ".nsz" || ext == ".bin") && !strings.ContainsAny(name, "/\\") && validHash.MatchString(b.SHA256) && b.Size > 0 && b.Size <= 1<<40, "请选择有效的 NSP、NSZ 或测试 BIN，最大 1 TiB")
+	// 不等整点清理。先拿单任务锁复核到期时间，避免与完整性校验反向加锁。
+	for _, old := range c.rows("SELECT id FROM uploads WHERE sha256=? AND size=? AND status IN ('active','paused','failed') AND expiresAt<=?", b.SHA256, b.Size, now()) {
+		c.cancel(old["id"].(string), true)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	existing := c.one(taskSelect+"WHERE sha256=? AND size=? AND status NOT IN ('canceled','failed') ORDER BY rowid DESC", b.SHA256, b.Size)
+	existing := c.one(taskSelect+"WHERE sha256=? AND size=? AND (status IN ('done','checking') OR (status IN ('active','paused') AND expiresAt>?)) ORDER BY rowid DESC", b.SHA256, b.Size, now())
 	if existing != nil {
+		if existing["status"] == "done" {
+			c.availableGame(c.one("SELECT * FROM games WHERE id=?", existing["gameId"]))
+		}
+		c.object = existing["id"].(string)
 		return existing
 	}
 	c.budget(b.Size)
@@ -62,7 +89,7 @@ func (c *call) appendBlock() any {
 	length := c.r.ContentLength
 	c.w.Header().Set("Upload-Offset", fmt.Sprint(n))
 	conflict(t["status"] == "active" || t["status"] == "paused", "此任务已结束或无法追加")
-	conflict(t["expiresAt"].(string) > now(), "任务已过期")
+	requireLiveUpload(t)
 	offset, e := strconv.ParseInt(c.r.Header.Get("Upload-Offset"), 10, 64)
 	conflict(e == nil && offset == n, "偏移量不一致，请重新获取进度")
 	check(length > 0 && length <= 16<<20 && length <= t["size"].(int64)-n, "分块长度不正确（最大 16 MiB）")
@@ -98,8 +125,9 @@ func (c *call) finishUpload() any {
 	defer c.uploadLock(i)()
 	t := c.task(i)
 	if t["status"] == "done" {
-		return c.one("SELECT * FROM games WHERE id=?", t["gameId"])
+		return c.availableGame(c.one("SELECT * FROM games WHERE id=?", t["gameId"]))
 	}
+	requireLiveUpload(t)
 	conflict(t["offset"] == t["size"] && (t["status"] == "active" || t["status"] == "paused" || t["status"] == "checking"), "任务尚未完成或需要重新提交")
 	c.exec("UPDATE uploads SET status='checking',speed=0 WHERE id=?", i)
 	c.hasher <- struct{}{}
@@ -123,7 +151,9 @@ func (c *call) finishUpload() any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	g := c.one("SELECT * FROM games WHERE sha256=?", t["sha256"])
-	if g == nil {
+	if g != nil {
+		c.availableGame(g)
+	} else {
 		// 同一卷上硬链接，事务前崩溃仍有原始上传。文件名由任务 ID 决定。
 		dest := c.path("games", i)
 		if err := os.Link(p, dest); err != nil {
@@ -158,6 +188,7 @@ func (v *vault) uploadRoutes(m *http.ServeMux) {
 	v.route(m, "HEAD", "uploads/{id}", "admin", func(c *call) any {
 		t := c.task(c.obj())
 		conflict(t["status"] != "canceled", "任务已取消或过期")
+		requireLiveUpload(t)
 		c.w.Header().Set("Upload-Offset", fmt.Sprint(t["offset"]))
 		c.w.Header().Set("Upload-Length", fmt.Sprint(t["size"]))
 		return nil
@@ -170,6 +201,7 @@ func (v *vault) uploadRoutes(m *http.ServeMux) {
 		defer c.uploadLock(i)()
 		t := c.task(i)
 		conflict(t["status"] == "failed", "仅失败任务可以重置")
+		requireLiveUpload(t)
 		conflict(v.one("SELECT id FROM games WHERE id=?", i) == nil, "已有完整游戏，请检查记录")
 		if _, err := os.Stat(v.path("games", i)); !os.IsNotExist(err) {
 			fail(409, "orphan", "存在待核实的正式文件，无法重置原任务")

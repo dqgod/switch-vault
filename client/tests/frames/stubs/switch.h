@@ -8,7 +8,14 @@ using u64=std::uint64_t;
 using Result=u32;
 struct Thread {};
 struct AccountUid {};
-struct FsSaveDataInfo {};
+struct FsSaveDataInfo {u64 save_data_id=1;};
+constexpr int AppletType_Application=1,CUR_PROCESS_HANDLE=1;
+inline u64 frontProcess=1;
+inline int appletGetAppletType(){return AppletType_Application;}
+inline Result pmdmntInitialize(){return 0;}
+inline void pmdmntExit(){}
+inline Result pmdmntGetApplicationProcessId(u64* pid){*pid=frontProcess;return 0;}
+inline Result svcGetProcessId(u64* pid,int){*pid=1;return 0;}
 struct PadState {};
 struct Framebuffer {};
 inline u64 testFrameTime=10000;

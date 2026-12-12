@@ -255,6 +255,20 @@ progress::-moz-progress-bar{background:var(--strong)}
 .pill.red{color:#a62b2b;background:#ffe5df}
 .job .grow .jobNote,.job .grow small{white-space:normal;overflow-wrap:anywhere}
 .job .taskId{font-size:.74em;letter-spacing:.04em;font-family:monospace}
+.taskRef{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .8em}
+.taskRef .link{font-size:.82em}
+.auditNav{flex-wrap:wrap;margin-bottom:.55em;gap:.3em}
+.auditNav .actions{gap:1em}
+.auditNav button:disabled{color:var(--dim);opacity:.6;cursor:default;text-decoration:none}
+#auditPanel .search{width:24em}
+#logRows{max-height:62vh;overflow:auto}
+#logRows table{table-layout:fixed;white-space:normal;overflow-wrap:anywhere}
+#logRows th{position:sticky;top:0}
+#logRows th:first-child{width:12.5em}
+#logRows th:nth-child(2){width:8em}
+#logRows th:nth-child(4){width:5em}
+#logRows th:last-child{width:24%}
+#logRows td:nth-child(3),#logRows td:last-child{font: .94em/1.55 monospace}
 .job.compact .between b{max-width:none}
 .job.compact+.job.compact{padding-top:14px}
 .job.compact{padding-bottom:12px}
@@ -284,6 +298,18 @@ dt,dd,small{font-variant-numeric:tabular-nums}
 @media(max-width:960px){
  .metrics strong{font-size:1.58em}
  .sidebar img{display:none}
+}
+@media(max-width:1100px){
+ #logRows table,#logRows tbody{display:block}
+ #logRows thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ #logRows tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.4em .6em;padding:1em .15em;border-top:1px solid var(--stroke)}
+ #logRows td{border:0;padding:0;min-width:0}
+ #logRows td:first-child,#logRows td:nth-child(2),#logRows td:last-child{color:var(--dim);font-size:.88em}
+ #logRows td:nth-child(2){grid-column:1}
+ #logRows td:nth-child(4){grid-column:2;grid-row:1}
+ #logRows td:nth-child(4):before{content:'HTTP ';font-size:.82em;color:var(--dim)}
+ #logRows td:nth-child(3),#logRows td:last-child{grid-column:1/-1}
+ #logRows td:last-child:before{content:'请求编号 ';font-family:inherit}
 }
 @media(max-width:760px){
  .sidebar{overflow-y:visible}

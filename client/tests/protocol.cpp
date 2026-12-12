@@ -30,9 +30,25 @@ int main() try {
     wrong.pin=hash("changed");
     Json pair{{"name","隔离测试机"},{"code",code}};
     expectFailure([&]{wrong.request("POST","/devices/pair",pair);},"指纹");
+    require(code.size()==6 && code.find_first_not_of("0123456789")==string::npos,"隔离配对码格式错误");
+    string incorrect=code;
+    incorrect.back()=incorrect.back()=='0'?'1':'0';
+    auto invalid=pair;
+    invalid["code"]=incorrect;
+    expectFailure([&]{api.request("POST","/devices/pair",invalid);},"配对码错误");
     auto device=api.request("POST","/devices/pair",pair);
     api.token=field(device,"token");
-    expectFailure([&]{api.request("POST","/devices/pair",pair);},"失效");
+    require(hexId(api.token),"隔离服务器未签发有效设备凭据");
+    expectFailure([&]{api.request("POST","/devices/pair",pair);},"配对码已使用");
+    std::cout<<"OK distinct errors for incorrect six-digit and already used pairing codes"<<std::endl;
+    // 用已在原服务器认证成功的客户端，仅改变端口。保留真实测试令牌和原证书指纹。
+    require(api.request("GET","/profiles").is_array(),"设备凭据未通过受保护接口验证");
+    Api rotated=api;
+    std::cout<<"CHECK_ROTATED_TLS"<<std::endl;
+    require(bool(std::cin>>rotated.port) && rotated.port!=port && rotated.port!=unused,"换证端口无效");
+    expectFailure([&]{rotated.request("GET","/profiles");},"证书指纹已变化");
+    string checked;
+    require(bool(std::cin>>checked) && checked=="continue","未完成换证端点核验");
     auto profile=api.request("POST","/profiles",{{"name","隔离档案"}});
     Target t{hash("local-user"),field(profile,"id"),"0100123456789000",
              "中文游戏","1.0","0000000000000001",pin};
@@ -64,7 +80,23 @@ int main() try {
     auto protect=[&](const string& op,const string& path){
         return api.upload(t,path,"导入前自动备份",op,true);
     };
-    restore.run(first,"received.zip",GiB,protect);
+    string ignoredOp;
+    expectFailure([&]{
+        restore.run(first,"received.zip",GiB,[&](const string& op,const string& path)->Json {
+            ignoredOp=op;
+            auto stored=protect(op,path);
+            require(stored.at("version")==2,"保护副本未入库");
+            throw std::runtime_error("模拟保护回执丢失");
+        });
+    },"模拟保护回执丢失");
+    require(scan("local").nodes==original.nodes && restore.pending().latest().is_null(),
+            "未确认保护副本时改变了原进度");
+    Restore retry=restore;
+    retry.run(first,"received.zip",GiB,[&](const string& op,const string& path) {
+        require(op==ignoredOp,"保护重试更改了任务号");
+        return protect(op,path);
+    });
+    std::cout<<"OK lost protection receipt retried with original operation and ZIP"<<std::endl;
     auto job=restore.last().latest();
     saves=api.request("GET",group);
     require(saves.size()==2 && saves.at(0).at("protected")==true &&
@@ -105,9 +137,64 @@ int main() try {
     require(fromBrowser.nodes.at("slot/进度").sha==hash("browser") &&
             fromBrowser.nodes.at("empty").folder(),"外部归一化 ZIP 不一致");
     std::cout<<"OK unpublished object denied, normalized browser ZIP accepted"<<std::endl;
+    std::cout<<"CHECK_SECOND_DEVICE"<<std::endl;
+    Api peer{"127.0.0.1",port,pin,{}};
+    require(bool(std::cin>>peer.token) && hexId(peer.token) && peer.token!=api.token,"第二设备凭据异常");
+    auto b=t;
+    b.user=hash("other-local-user");
+    require(peer.request("GET","/profiles").empty() && peer.request("GET",group).empty(),
+            "授权前 B 可见 A 的档案或存档");
+    expectFailure([&]{peer.archive(external,"denied.zip");},"权限");
+    expectFailure([&]{peer.request("PUT","/bindings",{{"userId",b.user},{"profileId",b.profile}});},"权限");
+    require(!exists("denied.zip"),"未授权下载产生了本地文件");
+    std::cout<<"CHECK_GRANT_B"<<std::endl;
+    require(bool(std::cin>>go) && go=="continue","管理员授权中断");
+    peer.request("PUT","/bindings",{{"userId",b.user},{"profileId",b.profile}});
+    require(peer.request("GET",group).size()==4,"授权后 B 无法读取共享历史");
+    peer.archive(external,"peer-v4.zip");
+    require(fileHash("peer-v4.zip")==fileHash("normalized.zip"),"授权后 B 读取的 v4 不一致");
+    std::cout<<"OK B denied list, archive and binding until explicit grant; shared v4 verified"<<std::endl;
+
+    // A 已选中 v4。B 在 A 本地副本完成后、服务器保护点生成前插入 v5。
+    Json inserted;
+    restore.run(external,"normalized.zip",GiB,[&](const string& op,const string& path){
+        inserted=peer.upload(b,"first.zip","B 交错备份",operation(),false);
+        auto point=protect(op,path);
+        require(inserted.at("version")==5 && point.at("version")==6 &&
+                inserted.at("deviceId")!=point.at("deviceId") && point.at("protected")==true,
+                "交错提交的版本或来源错误");
+        return point;
+    });
+    auto frozen=restore.last().latest();
+    require(frozen.at("source")==external.at("id") && frozen.at("pointVersion")==6 &&
+            scan("local").nodes==fromBrowser.nodes,"A 没有导入已选版本或记录实际保护点");
+    std::cout<<"CHECK_PROTECTED_DELETE"<<std::endl;
+    require(bool(std::cin>>go) && go=="continue","保护点删除检查中断");
+    pack("local","manual.zip",fromBrowser,fromBrowser.manifest(t.id,t.version,"手动"));
+    auto manual=api.upload(t,"manual.zip","后续手动备份",operation(),false);
+    auto lookup=[](const Json& rows,const Json& id) -> Json {
+        for (const auto& row:rows) if (row.at("id")==id) return row;
+        throw std::runtime_error("版本标识已丢失");
+    };
+    auto point=lookup(api.request("GET",group),frozen.at("point"));
+    require(manual.at("version")==7 && point.at("version")==6 && point.at("protected")==true &&
+            point.at("archiveSha256")==frozen.at("zipHash"),"手动备份后原保护点错误");
+    api.archive(point,"by-id.zip");
+    restore.run(point,"by-id.zip",GiB,protect);
+    auto undone=restore.last().latest();
+    require(undone.at("source")==point.at("id") && undone.at("pointVersion")==8 &&
+            scan("local").nodes==original.nodes,"交错提交后撤销未还原 A 的原始进度");
+    std::cout<<"OK A chose v4, B added v5, v6 protected against delete twice, v7 manual, undo by v6 ID protected as v8"<<std::endl;
     std::cout<<"CHECK_REVOKE"<<std::endl;
     require(bool(std::cin>>go) && go=="continue","撤权测试中断");
     expectFailure([&]{api.request("GET",group);},"授权失效");
+    expectFailure([&]{api.archive(point,"revoked.zip");},"授权失效");
+    auto retained=peer.request("GET",group);
+    require(retained.size()==8 && lookup(retained,inserted.at("id")).at("version")==5 &&
+            lookup(retained,manual.at("id")).at("version")==7,"撤权后 B 的历史不完整");
+    peer.archive(lookup(retained,frozen.at("point")),"retained.zip");
+    require(inspect("retained.zip",t.id).nodes==original.nodes,"撤权 A 后 B 不能取回保护点");
+    std::cout<<"OK A revoked while B retains all versions and downloads original progress"<<std::endl;
     std::cout<<"PASS device token revoked, original files preserved"<<std::endl;
     return 0;
 } catch (const std::exception& e) {

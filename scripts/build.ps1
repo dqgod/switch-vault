@@ -36,6 +36,7 @@ if($FullTest){
     Invoke-VaultBuild powershell.exe @('-NoProfile','-NonInteractive','-File','tests/deploy-switch.test.ps1')
     Invoke-VaultBuild python (@('-X','utf8','client/tests/run.py','--cache',(Join-Path $Cache 'nsdk'))+$net)
     Invoke-VaultBuild python @('-B','-X','utf8','client/tests/frames/run.py','--cache',(Join-Path $Cache 'nsdk'))
+    Invoke-VaultBuild python @('-B','-X','utf8','client/tests/offline_recovery.py','--cache',(Join-Path $Cache 'nsdk'),'--offline')
     Invoke-VaultBuild python (@('-B','-X','utf8','client/tests/content_plan_test.py','--cache',(Join-Path $Cache 'nsdk'))+$net)
     Invoke-VaultBuild python @('-B','-X','utf8','client/tests/install_check.py')
     Invoke-VaultBuild python (@('-B','-X','utf8','client/tests/install_replay_test.py','--cache',(Join-Path $Cache 'nsdk'))+$net)

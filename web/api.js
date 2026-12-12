@@ -37,7 +37,8 @@ export async function request(path, method='GET', body, opt={}) {
       if (response.status === 401 && !opt.allow401) window.dispatchEvent(new Event('session-expired'));
       const message = data?.message || ({
         401:'请重新登录。', 403:'无权执行此操作。', 404:'记录不存在或已经过期，请刷新列表。',
-        409:'进度有变化，请重新载入。', 413:'文件太大。', 429:'操作过于频繁，请稍后重试。',
+        409:'进度有变化，请重新载入。', 410:'上传任务已过期，请从游戏库重新上传。',
+        413:'文件太大。', 429:'操作过于频繁，请稍后重试。',
         507:'服务器可用空间不足。',
       }[response.status] || `请求失败（${response.status}）`);
       throw new ApiError(message, response.status, data?.retryable || response.status >= 500);

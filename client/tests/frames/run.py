@@ -32,6 +32,9 @@ def read_header(cache):
 def test_unit():
     # 原样取出需要的函数，其他包含设备操作的代码不参与链接。
     ranges = {
+        "device.cpp": [("string idOf(u64 id)", "string userKey(AccountUid uid)"),
+                       ("void exclusive()", "\n}\n}\nvoid check(Result rc"),
+                       ("Target Game::target(", "Device::Device()")],
         "app.cpp": [("User App::user()", "void App::persist()"),
                     ("void App::search()", "void App::loadSaves()"),
                     ("bool App::matchesDownload", "void App::nextVersion")],
@@ -50,6 +53,8 @@ def test_unit():
             i = text.index(start)
             unit.append(f'#line {text[:i].count(chr(10))+1} "{name}"')
             unit.append(text[i:text.index(end)])
+            if start=="void exclusive()":
+                unit.append("}")
     return "\n".join([*unit, "}", "#undef nowMs", ""])
 
 

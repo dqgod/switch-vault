@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -96,7 +97,14 @@ func (v *vault) gameRoutes(m *http.ServeMux) {
 				}
 			}
 		}
-		return append(a, v.rows("SELECT * FROM tasks WHERE ? OR deviceId=? ORDER BY updatedAt DESC", c.admin(), c.actor)...)
+		devices := v.rows("SELECT * FROM tasks WHERE ? OR deviceId=? ORDER BY updatedAt DESC", c.admin(), c.actor)
+		cutoff := stamp(time.Now().Add(-30 * time.Second))
+		for _, t := range devices {
+			if t["kind"] == "download" && (t["status"] == "active" || t["status"] == "checking") {
+				t["stale"] = t["updatedAt"].(string) < cutoff
+			}
+		}
+		return append(a, devices...)
 	})
 	v.route(m, "PUT", "device-tasks/{id}", "device", func(c *call) any {
 		var t struct {
@@ -106,9 +114,32 @@ func (v *vault) gameRoutes(m *http.ServeMux) {
 		decode(c.r, &t)
 		i := c.r.PathValue("id")
 		check(validKey.MatchString(i) && kinds.MatchString(t.Kind) && states.MatchString(t.Status) && t.Offset >= 0 && t.Size >= t.Offset && t.Speed >= 0 && len(t.Name) <= 512 && len(t.Message) <= 1000, "任务内容无效")
+		// 序号放在查询参数中，旧版 v1 服务器仍能接收同一 JSON。
+		var seq int64
+		if raw, present := c.r.URL.Query()["seq"]; present {
+			check(len(raw) == 1, "任务序号重复")
+			n, err := strconv.ParseInt(raw[0], 10, 64)
+			check(err == nil && n > 0, "任务序号应为正整数")
+			seq = n
+		}
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		// 下载允许失败后重试。安装或导入的迟到检查不能抹掉待核实和失败结果。
+		applied := v.exec(`INSERT INTO tasks(id,deviceId,kind,name,size,offset,status,message,gameId,speed,updatedAt,sequence)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(deviceId,id) DO UPDATE SET
+ offset=excluded.offset,status=excluded.status,message=excluded.message,speed=excluded.speed,
+ updatedAt=excluded.updatedAt,sequence=excluded.sequence
+ WHERE tasks.status NOT IN ('done','canceled') AND tasks.kind=excluded.kind
+ AND tasks.size=excluded.size AND tasks.gameId=excluded.gameId
+ AND (tasks.sequence=0 OR excluded.sequence>tasks.sequence)
+ AND (tasks.kind='download' OR tasks.status NOT IN ('pending','failed') OR excluded.status IN ('failed','done','canceled'))`,
+			i, c.actor, t.Kind, t.Name, t.Size, t.Offset, t.Status, t.Message, t.GameID, t.Speed, now(), seq)
+		actual := v.one("SELECT * FROM tasks WHERE id=? AND deviceId=?", i, c.actor)
 		c.object = t.Kind + " " + t.Status
-		v.exec(`INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(deviceId,id) DO UPDATE SET offset=excluded.offset,status=excluded.status,message=excluded.message,speed=excluded.speed,updatedAt=excluded.updatedAt
-  WHERE tasks.status NOT IN ('done','canceled') AND tasks.kind=excluded.kind AND tasks.size=excluded.size AND tasks.gameId=excluded.gameId`, i, c.actor, t.Kind, t.Name, t.Size, t.Offset, t.Status, t.Message, t.GameID, t.Speed, now())
-		return v.one("SELECT * FROM tasks WHERE id=? AND deviceId=?", i, c.actor)
+		if applied == 0 {
+			c.object += " ignored, current " + actual["status"].(string)
+		}
+		actual["applied"] = applied != 0
+		return actual
 	})
 }

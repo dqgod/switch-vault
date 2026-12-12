@@ -1,6 +1,6 @@
 # Switch Vault API v1
 
-**适用版本**　服务端 `0.2.0-dev`，协议号仍为 `1`。0.1 系列的原包下载路径继续保留。0.2 增加仅配对设备可读的安装索引和逐项内容接口。旧服务能响应探活不代表支持这两项接口。索引不可用时停止安装，不能把原包作为替代安装输入。
+**适用版本**　服务端 `0.2.1-dev`，协议号仍为 `1`。0.1 系列的原包下载路径继续保留。0.2 增加仅配对设备可读的安装索引和逐项内容接口。旧服务能响应探活不代表支持这两项接口。索引不可用时停止安装，不能把原包作为替代安装输入。
 
 [实现约定](实现约定.md) · [安装兼容性](安装兼容性.md) · [部署与维护](部署与维护.md) · [测试报告](测试报告.md)
 
@@ -11,7 +11,7 @@
 - 管理员使用会话 Cookie。登录和管理端写请求的 `Origin` 必须与 `https://` 加请求的 `Host` 一致。设备发送 `Authorization: Bearer <token>`。存在此头时以设备凭据鉴权，不回退到管理员会话。每个受保护的请求重新检查身份。设备配对接口使用一次性码。
 - 客户端先核对实际 TLS 证书的完整 DER SHA-256 指纹，再发送配对码或令牌。更换证书须核对新指纹并重新配对。`/health` 的响应只用于比对。认证服务端、获取服务器文件、确认游戏使用权是三个独立步骤。
 - 业务错误返回 `{code,message,requestId,retryable}`，响应头 `X-Request-ID` 对应同一请求。`retryable` 当前仅在 429 或 5xx 为真。HEAD 没有正文。静态文件及标准 HTTP 范围响应可能没有 JSON 错误体。读取方必须独立检查响应码、对象标识、区间、长度与摘要。
-- 未登录、会话过期或设备已撤销通常为 401，身份或档案权限不符为 403，记录或文件不存在为 404，状态冲突为 409，包校验失败为 422，限速为 429，上传空间不足为 507。NCA 范围请求还使用 412 和 416。
+- 未登录、会话过期或设备已撤销通常为 401，身份或档案权限不符为 403，记录或文件不存在为 404，状态冲突或已入库原件不可用为 409，尚未清理的过期上传续传、重试或完成请求为 410，包校验失败为 422，限速为 429，上传空间不足为 507。NCA 范围请求还使用 412 和 416。
 
 ## 登录、设置与审计
 
@@ -23,7 +23,7 @@
 | `POST /password` | 管理员 | `{password,newPassword}`。新密码至少 12 个字符、最多 512 个 UTF-8 字节。更改后注销全部网页会话并使未消费的配对码失效，已配对设备的令牌保留 |
 | `GET /settings` | 管理员 | `{name,reserveBytes,reservedBytes,totalBytes,freeBytes,gameBytes,saveBytes,uploadBytes,dataDir,fingerprint,version,os,backupDays,lastBackupAt}` |
 | `PATCH /settings` | 管理员 | 同时提交 `{name,reserveBytes,backupDays}`，返回新设置。名称最多 60 个字符，存档预留 0 至 1 TiB，备份提醒间隔 1 至 365 天 |
-| `GET /logs` | 管理员 | 最近 300 条审计记录，按写入顺序倒序，单条 `{createdAt,actor,action,status,requestId}` |
+| `GET /logs` | 管理员 | 无参数时返回最近 300 条数组。有参数时支持 `q`（按字面匹配操作、请求号、身份和状态码）、`limit`（1–100，默认 50）、`before`（上页的 `next` 字符串），返回 `{items,next}`，末页 `next` 为空字符串。按写入倒序，单条 `{createdAt,actor,action,status,requestId}` |
 
 同一 IP 在一分钟内累计 6 次密码失败后，新尝试会被限速。验证成功会清除该 IP 的失败计数。`reserveBytes` 是为存档保留的空间，`reservedBytes` 是未完成上传还需写入的总量。`uploadBytes` 统计已确认的临时内容。`lastBackupAt` 取自部署工具写入的 `last-backup.txt`，未取得有效时间时返回空字符串。备份提醒不会触发停服或备份。
 
@@ -34,7 +34,7 @@
 | 请求 | 身份 | 数据与行为 |
 | --- | --- | --- |
 | `POST /pairing-codes` | 管理员 | `{code,expiresAt}`。6 位数字字符串，保留前导零。一次仅一个有效码，5 分钟有效。重新生成、成功消费、连续错 5 次或重启服务后旧码失效 |
-| `POST /devices/pair` | 配对码 | 提交 `{code,name}`，返回 `{id,name,token}`。令牌仅本次响应发放，服务端保存摘要。错误码包括 `code_wrong`、`code_expired`、`code_used` |
+| `POST /devices/pair` | 配对码 | 提交 `{code,name}`，返回 `{id,name,token}`。令牌仅本次响应发放，服务端保存摘要。错误码包括 `code_wrong`（错误）、`code_locked`（已错五次）、`code_expired`（过期）、`code_used`（已用）、`code_replaced`（已换新）、`code_inactive`（无有效配对码）。旧码诊断仅在当前进程中短暂保留摘要，最多 32 份，不能用于登录 |
 | `GET /devices` | 管理员 | `[{id,name,revoked,lastSeen}]`，最近访问时间约每 30 秒更新一次 |
 | `PATCH /devices/{id}`、`DELETE /devices/{id}` | 管理员 | 改名提交 `{name}`。撤销只使凭据失效，保留历史 |
 | `GET /profiles` | 两端 | `[{id,name,deviceIds}]`。管理员可见全部和授权列表，设备只能看获授权的档案，设备侧 `deviceIds` 为空数组 |
@@ -116,7 +116,7 @@
 
 ## 任务与结果含义
 
-- `GET /tasks` 返回任务数组。管理员看上传和所有设备任务，设备只看自己的上报。超过约 30 秒未更新的活跃网页上传在查询时显示为暂停。上传任务含 `id,kind,name,size,offset,sha256,status,expiresAt,updatedAt,message,gameId,deviceId,speed`。设备上报的任务没有 `sha256`、`expiresAt`。
-- `PUT /device-tasks/{id}` 仅设备可用。提交 `{kind,name,size,offset,status,message,gameId,speed}`，无进度可用时可将数值置 0。任务 ID 采用与操作键相同的字符及长度范围。按 `(deviceId,id)` 定位，类别、总长度及游戏条目 ID 必须与原记录一致。已完成或已取消的任务拒绝旧状态覆盖。接口返回当前记录，调用方应读取结果。
+- `GET /tasks` 返回任务数组。管理员看上传和所有设备任务，设备只看自己的上报。超过约 30 秒未更新的活跃网页上传在查询时显示为暂停。上传任务含 `id,kind,name,size,offset,sha256,status,expiresAt,updatedAt,message,gameId,deviceId,speed`。设备下载在 active 或 checking 状态超过 30 秒无更新时附加 `stale:true`，仍保留真实的 `status`。设备上报的任务没有 `sha256`、`expiresAt`。
+- `PUT /device-tasks/{id}` 仅设备可用。提交 `{kind,name,size,offset,status,message,gameId,speed}`，无进度可用时可将数值置 0。任务 ID 采用与操作键相同的字符及长度范围。按 `(deviceId,id)` 定位，类别、总长度及游戏条目 ID 必须与原记录一致。下载上报可带正整数参数 `?seq=`，服务器只接受更大的序号，尚未使用序号的旧客户端保持兼容。已完成或已取消的任务拒绝旧状态覆盖。安装或导入的迟到检查不会覆盖失败和待核实状态。返回 `applied` 表示本次是否更新，审计记录中标记忽略及保留状态。接口返回当前记录，调用方应读取结果。
 - `kind` 取 `upload`、`download`、`install`、`restore`、`backup`，其中 `upload` 由服务端管理。`status` 取 `paused`、`active`、`checking`、`done`、`failed`、`canceled`、`pending`。
 - 下载原包、暂存 NCA 都上报 `download`，两者各自的 `done` 只表示对应数据已校验。安装使用另一个任务号，`install` 同时用于已安装内容的主动系统复查。其 `done` 表示客户端报告系统核验通过，不能推断本次发生了新安装或玩家已启动。`pending` 需回到原主机核对。详细判据见[安装兼容性](安装兼容性.md)。

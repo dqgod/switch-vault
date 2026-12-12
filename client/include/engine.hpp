@@ -35,6 +35,9 @@ struct Restore {
     string home;
     Target target;
     Mount mount;
+    string reviewed{};
+    std::function<void(const Json&,const string&)> onResult{};
+    string device{};
     Journal pending() const { return Journal(home+"/pending"); }
     Journal last() const;
     string compare(const Json& selected,const string& incoming) const;
@@ -42,7 +45,8 @@ struct Restore {
     string resolve(bool allowLocalRollback);
 private:
     void write(const string&,const Tree&,const string&,bool* started=nullptr);
-    void rollback(const Json&);
+    void rollback(const Json&,const string& reviewedIdentity={});
+    void finish(const Json&,const string& state);
     void completed(const Json&);
     Tree current();
 };

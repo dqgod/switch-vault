@@ -1,5 +1,5 @@
 all modules verified
-ok  	switchvault/server	2.261s	coverage: 82.3% of statements
+ok  	switchvault/server	4.014s	coverage: 83.9% of statements
 PASS 56 次离线自测。没有读取或写入用户配置，也没有调用 SSH。
 OK 1 0.1.0 read-only
 OK 2 0.1.0 upgrade and .nro backup
@@ -15,153 +15,176 @@ OK 11 0.2.3 read-only
 OK 12 0.2.3 upgrade and .nro backup
 OK 13 0.2.4-rc1 read-only
 OK 14 0.2.4-rc1 upgrade and .nro backup
-OK 15 absent project, no writes
-OK 16 fresh install and notices
-OK 17 same version is idempotent
-OK 18 resume after stage
-OK 19 resume after backup rename
-OK 20 resume interrupted first install
-OK 21 unknown program
-OK 22 conflict preserved switch-vault-stage-4bdd42041cfe-3e8dc7a8b5a8.nro
-OK 23 conflict preserved switch-vault-backup-4bdd42041cfe.nro
-OK 24 conflict preserved THIRD_PARTY_NOTICES.txt
-OK 25 activation failure restored old version
-OK 26 retry after rollback
-OK 27 no arbitrary hash override
-OK 28 explicit version mismatch
-OK 29 unverified backup
-OK 30 ambiguous staged copies
-OK 31 case-insensitive conflict
-OK 32 package checksum mismatch
-PASS 32 isolated checks
-OK 1 shelf opens with third game in first window
-OK 2 shelf touch bounds exclude the full gap between cards
-OK 3 shelf gap tap preserves selection
-OK 4 shelf tap selects the visible game
-OK 5 short shelf wraps focus without scrolling or duplicate cards
-OK 6 five-card shelf advances focus on the animation clock
-OK 7 focus reversal starts from last drawn position
-OK 8 reversed focus settles in 160 ms
-OK 9 sixth game reaches right edge
-OK 10 sixth-to-first wrap starts one card to the right of its destination
-OK 11 shelf hit testing follows moving cards and gaps
-OK 12 reversing while scrolling preserves the rendered window and focus
-OK 13 left returns to sixth game inside the wrapped window
-OK 14 wrapped shelf shows games 3 4 5 6 1 with correct touch mapping
-OK 15 left from settled first game keeps wrapped window
-OK 16 ZL wraps by five games preserving the column
-OK 17 ZR wraps by five games preserving the column
-OK 18 home back stays on home
-OK 19 detail can focus back
-OK 20 install checks reachable without starting a transfer
-OK 21 default is back from install
-OK 22 inspection returns to detail button
-OK 23 preserve list position
-OK 24 menu defaults to continue
-OK 25 explicit exit focus, no nested menu
-OK 26 menu returns to exact position
-OK 27 list return and empty navigation
-OK 28 page jump wraps correctly with short or empty lists
-OK 29 home shelf, backup, history and return
-OK 30 high-risk action defaults to back
-OK 31 focus loss cancels confirmation
-OK 32 changing selection cancels hold
-OK 33 long sleep gap cannot confirm
-OK 34 two-second action fires exactly once
-OK 35 high-risk action defaults to back
-OK 36 focus loss cancels confirmation
-OK 37 changing selection cancels hold
-OK 38 long sleep gap cannot confirm
-OK 39 two-second action fires exactly once
-OK 40 high-risk action defaults to back
-OK 41 focus loss cancels confirmation
-OK 42 changing selection cancels hold
-OK 43 long sleep gap cannot confirm
-OK 44 two-second action fires exactly once
-OK 45 high-risk action defaults to back
-OK 46 focus loss cancels confirmation
-OK 47 changing selection cancels hold
-OK 48 long sleep gap cannot confirm
-OK 49 two-second action fires exactly once
-OK 50 high-risk action defaults to back
-OK 51 focus loss cancels confirmation
-OK 52 changing selection cancels hold
-OK 53 long sleep gap cannot confirm
-OK 54 two-second action fires exactly once
-OK 55 ZIP v1 UTF-8, zero length and empty directory
-OK 56 wrong Title ID
-OK 57 parent traversal
-OK 58 manifest hash mismatch
-OK 59 ZIP export and independent reread
-OK 60 compare identical contents independent of archive note
-OK 61 compare counts files excluding directories
-OK 62 compare includes empty directory differences
-OK 63 compare hashes same-length local files
-OK 64 compare reports insufficient quota without import
-OK 65 compare reports missing quota
-OK 66 quota read failure retries only Inspect and preserves uncertainty
-OK 67 Inspect failure not suppressed
-OK 68 ambiguous identity must not fall back
-OK 69 game still running blocks comparison
-OK 70 post-scan errors never retried as quota errors
-OK 71 only explicitly failed quota reads reached Inspect
-OK 72 compare rejects malformed profileId
-OK 73 compare rejects malformed titleId
-OK 74 compare rejects malformed saveType
-OK 75 compare rejects malformed available
-OK 76 compare rejects malformed deleted
-OK 77 compare rejects malformed id
-OK 78 compare rejects malformed saveId
-OK 79 compare rejects malformed version
-OK 80 compare rejects malformed archiveSha256
-OK 81 compare rejects malformed size
-OK 82 compare validates local user identifier
-OK 83 compare rejects changed archive hash
-OK 84 compare rejects damaged manifest despite valid outer hash
-OK 85 compare rejects manifest title mismatch
-OK 86 compare never opens write access or creates archives, pending state or restore history
-OK 87 NACP line breaks, UTF-8 clipping
-OK 88 read-only inspection independent of save capacity
-OK 89 unknown preflight quota blocks restore
-OK 90 wrong player
-OK 91 device save blocked
-OK 92 bad transport hash
-OK 93 busy game
-OK 94 not enough target space
-OK 95 not enough SD space
-OK 96 server did not confirm backup
-OK 97 reject invalid protection confirmation: id
-OK 98 reject invalid protection confirmation: version
-OK 99 reject invalid protection confirmation: deleted
-OK 100 reject invalid protection confirmation: size
-OK 101 reject invalid protection confirmation: protected
-OK 102 preflight failures preserve original
-OK 103 v3 restored, protected v6, stale file removed
-OK 104 undo by stable ID, independent v7 does not displace restore point
-OK 105 post-commit mismatch
-OK 106 verified rollback
-OK 107 rollback failed
-OK 108 pending journal retained
-OK 109 comparison blocked during recovery
-OK 110 comparison preserves existing recovery and undo records
-OK 111 write locked while recovery pending
-OK 112 unknown current data requires consent
-OK 113 offline recovery cannot cross user boundary
-OK 114 explicit local rollback
-OK 115 offline recovery after abrupt exit
-OK 116 reject 200 on Range
-OK 117 wrong range
-OK 118 wrong ETag
-OK 119 revoked device
-OK 120 insufficient peak capacity
-OK 121 duplicate segment
-OK 122 corrupt complete package
-OK 123 64-bit offset crosses 4 GiB using sparse parts
-OK 124 resume above 4 GiB
-OK 125 task-scoped cancel
-OK 126 no success on unsupported/failed/unverified/wrong storage
-PASS 126 isolated checks
-PASS offline UI, draws=404, checks=1256
+OK 15 0.2.4 read-only
+OK 16 0.2.4 upgrade and .nro backup
+OK 17 absent project, no writes
+OK 18 fresh install and notices
+OK 19 same version is idempotent
+OK 20 resume after stage
+OK 21 resume after backup rename
+OK 22 resume interrupted first install
+OK 23 unknown program
+OK 24 conflict preserved switch-vault-stage-40a97c2b1fd8-f94efd6ee9ff.nro
+OK 25 conflict preserved switch-vault-backup-40a97c2b1fd8.nro
+OK 26 conflict preserved THIRD_PARTY_NOTICES.txt
+OK 27 activation failure restored old version
+OK 28 retry after rollback
+OK 29 no arbitrary hash override
+OK 30 explicit version mismatch
+OK 31 unverified backup
+OK 32 ambiguous staged copies
+OK 33 case-insensitive conflict
+OK 34 package checksum mismatch
+PASS 34 isolated checks
+OK 1 idle follows system preference
+OK 2 temporary keep-awake
+OK 3 background drops app request
+OK 4 foreground reacquires before deadline
+OK 5 temporary keep-awake expires
+OK 6 transfer stays awake after canceling manual timer
+OK 7 task completion releases request
+OK 8 preexisting sleep block never cleared by us
+OK 9 inactivity fallback is throttled
+OK 10 failed fallback not represented as active
+OK 11 late progress cannot replace queued status
+OK 12 offline report cannot cross endpoint or credential
+OK 13 latest completion survives offline replay
+OK 14 shelf opens with third game in first window
+OK 15 shelf touch bounds exclude the full gap between cards
+OK 16 shelf gap tap preserves selection
+OK 17 shelf tap selects the visible game
+OK 18 short shelf wraps focus without scrolling or duplicate cards
+OK 19 five-card shelf advances focus on the animation clock
+OK 20 focus reversal starts from last drawn position
+OK 21 reversed focus settles in 160 ms
+OK 22 sixth game reaches right edge
+OK 23 sixth-to-first wrap starts one card to the right of its destination
+OK 24 shelf hit testing follows moving cards and gaps
+OK 25 reversing while scrolling preserves the rendered window and focus
+OK 26 left returns to sixth game inside the wrapped window
+OK 27 wrapped shelf shows games 3 4 5 6 1 with correct touch mapping
+OK 28 left from settled first game keeps wrapped window
+OK 29 ZL wraps by five games preserving the column
+OK 30 ZR wraps by five games preserving the column
+OK 31 home back stays on home
+OK 32 detail can focus back
+OK 33 install checks reachable without starting a transfer
+OK 34 default is back from install
+OK 35 inspection returns to detail button
+OK 36 preserve list position
+OK 37 menu defaults to continue
+OK 38 explicit exit focus, no nested menu
+OK 39 menu returns to exact position
+OK 40 list return and empty navigation
+OK 41 page jump wraps correctly with short or empty lists
+OK 42 home shelf, backup, history and return
+OK 43 high-risk action defaults to back
+OK 44 focus loss cancels confirmation
+OK 45 changing selection cancels hold
+OK 46 long sleep gap cannot confirm
+OK 47 two-second action fires exactly once
+OK 48 high-risk action defaults to back
+OK 49 focus loss cancels confirmation
+OK 50 changing selection cancels hold
+OK 51 long sleep gap cannot confirm
+OK 52 two-second action fires exactly once
+OK 53 high-risk action defaults to back
+OK 54 focus loss cancels confirmation
+OK 55 changing selection cancels hold
+OK 56 long sleep gap cannot confirm
+OK 57 two-second action fires exactly once
+OK 58 high-risk action defaults to back
+OK 59 focus loss cancels confirmation
+OK 60 changing selection cancels hold
+OK 61 long sleep gap cannot confirm
+OK 62 two-second action fires exactly once
+OK 63 high-risk action defaults to back
+OK 64 focus loss cancels confirmation
+OK 65 changing selection cancels hold
+OK 66 long sleep gap cannot confirm
+OK 67 two-second action fires exactly once
+OK 68 ZIP v1 UTF-8, zero length and empty directory
+OK 69 wrong Title ID
+OK 70 parent traversal
+OK 71 manifest hash mismatch
+OK 72 ZIP export and independent reread
+OK 73 compare identical contents independent of archive note
+OK 74 compare counts files excluding directories
+OK 75 compare includes empty directory differences
+OK 76 compare hashes same-length local files
+OK 77 compare reports insufficient quota without import
+OK 78 compare reports missing quota
+OK 79 quota read failure retries only Inspect and preserves uncertainty
+OK 80 Inspect failure not suppressed
+OK 81 ambiguous identity must not fall back
+OK 82 game still running blocks comparison
+OK 83 post-scan errors never retried as quota errors
+OK 84 only explicitly failed quota reads reached Inspect
+OK 85 compare rejects malformed profileId
+OK 86 compare rejects malformed titleId
+OK 87 compare rejects malformed saveType
+OK 88 compare rejects malformed available
+OK 89 compare rejects malformed deleted
+OK 90 compare rejects malformed id
+OK 91 compare rejects malformed saveId
+OK 92 compare rejects malformed version
+OK 93 compare rejects malformed archiveSha256
+OK 94 compare rejects malformed size
+OK 95 compare validates local user identifier
+OK 96 compare rejects changed archive hash
+OK 97 compare rejects damaged manifest despite valid outer hash
+OK 98 compare rejects manifest title mismatch
+OK 99 compare never opens write access or creates archives, pending state or restore history
+OK 100 NACP line breaks, UTF-8 clipping
+OK 101 read-only inspection independent of save capacity
+OK 102 unknown preflight quota blocks restore
+OK 103 wrong player
+OK 104 device save blocked
+OK 105 bad transport hash
+OK 106 busy game
+OK 107 not enough target space
+OK 108 not enough SD space
+OK 109 server did not confirm backup
+OK 110 reject invalid protection confirmation: id
+OK 111 reject invalid protection confirmation: version
+OK 112 reject invalid protection confirmation: deleted
+OK 113 reject invalid protection confirmation: size
+OK 114 reject invalid protection confirmation: protected
+OK 115 preflight failures preserve original
+OK 116 v3 restored, protected v6, stale file removed
+OK 117 undo by stable ID, independent v7 does not displace restore point
+OK 118 post-commit mismatch
+OK 119 verified rollback
+OK 120 rollback failed
+OK 121 pending journal retained
+OK 122 comparison blocked during recovery
+OK 123 comparison preserves existing recovery and undo records
+OK 124 write locked while recovery pending
+OK 125 unknown current data requires consent
+OK 126 offline recovery cannot cross user boundary
+OK 127 explicit local rollback
+OK 128 new process cannot skip reviewing diverged save
+OK 129 new process reviews changed progress
+OK 130 offline recovery after abrupt exit
+OK 131 reject 200 on Range
+OK 132 wrong range
+OK 133 wrong ETag
+OK 134 revoked device
+OK 135 insufficient peak capacity
+OK 136 duplicate segment
+OK 137 corrupt complete package
+OK 138 64-bit offset crosses 4 GiB using sparse parts
+OK 139 resume above 4 GiB
+OK 140 task-scoped cancel
+OK 141 no success on unsupported/failed/unverified/wrong storage
+PASS 141 isolated checks
+PASS offline UI, draws=407, checks=1265
+OK S3-04 before  已中断进程 4060，新进程离线处理并再次启动核对
+OK S3-04 两槽均已校验，强制中断后单独破坏较新任务槽 pending.0 的摘要
+OK S3-04 未核对或核对后进度改变，均拦截回滚并保留新进度
+OK S3-04 partial  已中断进程 51004，新进程离线处理并再次启动核对
+OK S3-04 after  已中断进程 17712，新进程离线处理并再次启动核对
+PASS S3-04 离线部分，三次真实 Windows 进程中断。未验证断电和服务器重连。
 OK 1 canonical immutable identity
 OK 2 absent authorization hint defaults to rights check
 OK 3 rights-dependent package keeps mandatory check
@@ -423,9 +446,12 @@ OK 40 job digest changed
 OK 41 ticket-dependent plan
 PASS 41 isolated receipt checks. No device, network or installer.
 OK wrong loopback port refused before authentication
+OK distinct errors for incorrect six-digit and already used pairing codes
+OK changed certificate: TLS handshake completed, zero HTTP bytes received
 OK TLS pin, single-use pairing, device and profile binding
 OK C++ MiniZip to Go and back, UTF-8, empty entries, retry and conflict
 OK read-only comparison of real HTTPS ZIP with independent local tree
+OK lost protection receipt retried with original operation and ZIP
 OK protected version 2, restored prior version, undo with version 3
 OK TLS install index, per-content 206, byte count and SHA-256
 OK two HTTP range responses and SHA-256, synthetic transport only
@@ -442,9 +468,40 @@ PASS device token revoked, original files preserved
 [Web] 网页拖放、取消未完成上传通过
 [Web] 单字节传输错误被服务器拦截，原任务重试成功
 [Web] 合成 NSZ 整流压缩样本上传、摘要、上架和下架通过 257e4d26a5ecebfae5ea381a5bd50b26f4a84eb9fe95f2c1fac4698a1b5a0809
+[Web] OPS-03 设备下载状态待更新、旧任务检索、稳定翻页、字面搜索和移动布局通过
 [Web] 网页在容量不足时拦截新上传通过
 [Web] 未验证包上架拦截、封面、元数据、移动布局、设置、日志、改密和退出通过
 OK quick guide 1440 900
 OK quick guide 390 844
-SHA256          13940897472225CF683E6DF807A847B89E80E164E9DC8C33606707BBEA3350DE
-SHA256          0ED3BC928EB34A76C5039F5BE26494EAD809E96C9D8BC76A844759FE4B82810B
+SHA256          8F6776A6E949F4F51E16D878E3E2546C03684E0992BB996FEA4C1F7AA2FBC603
+SHA256          F8DDA5D3B1452993245E3C25D69FFBB21AA7713AC5DD89109CA2AD73A0D444A7
+OK B denied list, archive and binding until explicit grant; shared v4 verified
+OK A chose v4, B added v5, v6 protected against delete twice, v7 manual, undo by v6 ID protected as v8
+OK A revoked while B retains all versions and downloads original progress
+--- PASS: TestDistributionHTTPS (27.35s)
+--- PASS: TestM002PersistenceAndTrash (2.70s)
+--- PASS: TestProfilesConcurrentBackupsAndRevocation (3.77s)
+--- PASS: TestAuthPrivacy (6.77s)
+--- PASS: TestTransferAndPublishing (2.64s)
+--- PASS: TestLogSearchPagination (1.95s)
+--- PASS: TestStaleDeviceDownloadIsDisplayOnly (1.55s)
+--- PASS: TestNCZBoundedStream (0.01s)
+--- PASS: TestPairingReasonsAndBoundaries (1.70s)
+--- PASS: TestPairingPasswordAndRestart (3.01s)
+--- PASS: TestPairingConcurrentSingleUse (1.29s)
+--- PASS: TestPairingFailedDeviceInsert (1.28s)
+--- PASS: TestPairingHistoryIsBounded (0.00s)
+--- PASS: TestTaskSequenceMigrationAndReplay (2.26s)
+--- PASS: TestTaskLateCheckingAudit (1.72s)
+--- PASS: TestTaskAuditAndTerminalStatus (1.62s)
+--- PASS: TestExpiredUploadBeforeScheduledCleanup (1.73s)
+--- PASS: TestCompletedUploadReuseAndMissingOriginal (1.65s)
+--- PASS: TestZIPFixture (0.00s)
+--- PASS: TestZIPExternalRoundtrip (0.02s)
+--- PASS: TestZIPRejectPaths (0.04s)
+--- PASS: TestZIPRejectInvalidManifest (0.02s)
+--- PASS: TestZIPCorrupt (0.02s)
+PASS OPS-02 还原实例的绑定、设备凭据、v1/v2、备注、ZIP、上架状态和内容逐字节复核
+PASS OPS-02 还原实例的绑定、设备凭据、v1/v2、备注、ZIP、上架状态和内容逐字节复核
+PASS Linux schema v2 及升级后数据核对
+PASS Linux Docker 生命周期、认证、持久化、备份与空目录恢复

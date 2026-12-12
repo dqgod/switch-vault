@@ -196,7 +196,7 @@ void App::listPage() {
     }
     if (page==Settings) {
         screen.text(220,113,18,firmware+"    SD 可用 "+human(free),grey,990);
-        screen.text(325,599,17,"Switch Vault 0.2.4    ·    "+(device.diagnostics.empty()?"设备  "+name:device.diagnostics),grey);
+        screen.text(325,599,17,"Switch Vault 0.2.5    ·    "+(device.diagnostics.empty()?"设备  "+name:device.diagnostics),grey);
     }
     if (!n) {
         screen.text(59,240,24,!online?"请先在设置中连接服务器":page==History?
@@ -346,6 +346,9 @@ void App::details() {
             "退出后会回到 Homebrew Menu。已保存的配置和备份会保留。";
         cta="继续使用";
         secondary=transfer.worker.active?"暂停并退出":"退出程序";
+        bool manual=awake.manual(nowMs());
+        body+="\n\n临时防休眠只在本应用前台有效，退出后自动结束。\n下载、备份、导入期间会自动保持唤醒。仍可手动休眠。";
+        screen.button(778,512,260,manual?"结束临时防休眠":"防休眠 30 分钟",row==2);
     }
     screen.text(148,222,22,body,white,page==GameDetails?664:975,8);
     screen.button(148,512,344,cta,row==0);
@@ -369,6 +372,11 @@ void App::draw() {
     }
     screen.text(953,33,19,"R",grey);
     screen.text(1038,32,18,"Switch Vault",accent);
+    if (awake.manual(nowMs()) || transfer.worker.active) {
+        const auto left=awake.minutes(nowMs());
+        string label=!awake.active?"防休眠未生效":left?"防休眠 "+to_string(left)+" 分":"任务防休眠";
+        screen.text(1038,57,16,label,awake.active?grey:danger,209);
+    }
     if (page==Home) savePage();
     else if (modal(page)) details();
     else {

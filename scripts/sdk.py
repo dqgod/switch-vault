@@ -170,7 +170,7 @@ if __name__ == "__main__":
     parser.add_argument("--cache", type=Path, default=ROOT / "dist/sdk")
     parser.add_argument("--client", type=Path, default=ROOT / "client")
     parser.add_argument("--out", type=Path, default=ROOT / "dist/switch/switch-vault")
-    parser.add_argument("--version", default="0.2.4")
+    parser.add_argument("--version", default="0.2.5")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--prepare-only", action="store_true")

@@ -155,7 +155,7 @@ Reply perform(const Api& api,const Request& q) {
     Reply r;
     r.pin=stream.fingerprint;
     string head=q.method+" "+q.route+" HTTP/1.0\r\nHost: "+api.host+":"+to_string(api.port)+
-                "\r\nUser-Agent: SwitchVault/0.2.4\r\nConnection: close\r\nAccept-Encoding: identity\r\n";
+                "\r\nUser-Agent: SwitchVault/0.2.5\r\nConnection: close\r\nAccept-Encoding: identity\r\n";
     if (!probe && !pair) {
         require(!api.token.empty() && api.token.find_first_of("\r\n ")==string::npos,"请先完成配对");
         head+="Authorization: Bearer "+api.token+"\r\n";

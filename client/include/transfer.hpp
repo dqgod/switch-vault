@@ -39,9 +39,10 @@ struct Transfer {
     ~Transfer();
 private:
     bool verified=false; // Worker result, read only after join().
+    Count reportCount=0;
     void begin(const Api&,const Json& game,const ContentPlan*,const string& user);
     void clear();
-    void report(const Api&,const string&,const string& message={}) const;
+    void report(const Api&,const string&,const string& message={});
     void download(const Api&);
     Segments files() const;
 };

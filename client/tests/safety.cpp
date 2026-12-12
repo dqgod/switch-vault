@@ -1,5 +1,7 @@
 #include "engine.hpp"
 #include "navigation.hpp"
+#include "awake.hpp"
+#include "reports.hpp"
 #include "shelf.hpp"
 #include <iostream>
 #include <filesystem>
@@ -110,6 +112,54 @@ void testShelf() {
        "ZR wraps by five games preserving the column");
 }
 int main() try {
+    struct IdleControl {
+        bool held=false,available=true,pulseOK=true;
+        int writes=0,pulses=0;
+        bool get(bool& flag) {flag=held;return available;}
+        bool set(bool flag) {++writes;held=flag;return available;}
+        bool pulse() {++pulses;return pulseOK;}
+    } sys;
+    Awake power;
+    power.update(sys,0,true,false);
+    ok(!sys.held && !power.active && !sys.writes,"idle follows system preference");
+    power.toggle(50);
+    power.update(sys,51,true,false);
+    ok(sys.held && power.active && power.minutes(51)==30 && sys.writes==1,"temporary keep-awake");
+    power.update(sys,120,false,false);
+    ok(!sys.held && !power.active && power.manual(120),"background drops app request");
+    power.update(sys,200,true,false);
+    ok(sys.held && power.active && power.minutes(50+Awake::duration-1)==1,"foreground reacquires before deadline");
+    power.update(sys,50+Awake::duration,true,false);
+    ok(!sys.held && !power.active && !power.manual(50+Awake::duration),"temporary keep-awake expires");
+    power.update(sys,2000000,true,true);
+    power.toggle(2000001);power.toggle(2000002);
+    power.update(sys,2000002,true,true);
+    ok(sys.held && power.active && !power.manual(2000002),"transfer stays awake after canceling manual timer");
+    power.update(sys,2000003,true,false);
+    ok(!sys.held,"task completion releases request");
+    sys.held=true;int n=sys.writes;
+    power.update(sys,2000010,true,true);power.update(sys,2000011,false,false);
+    ok(sys.held && sys.writes==n,"preexisting sleep block never cleared by us");
+    sys.held=false;sys.available=false;
+    power.update(sys,2000020,true,true);power.update(sys,2000021,true,true);
+    ok(sys.pulses==1 && power.active && power.fallback,"inactivity fallback is throttled");
+    sys.pulseOK=false;
+    power.update(sys,2020020,true,true);
+    ok(!power.active,"failed fallback not represented as active");
+    Journal out("reports");
+    const string token=hash("current");
+    Json report={{"id",operation()},{"server",hash("server")},{"credential",hash(token)},
+                 {"payload",{{"status","paused"}}},{"sequence",123}};
+    queueReport(out,report);
+    auto old=report;old["sequence"]=122;old["payload"]["status"]="failed";
+    queueReport(out,old);
+    ok(out.latest()==Json::array({report}) && reportPath(report).find("?seq=123")!=string::npos,
+       "late progress cannot replace queued status");
+    ok(reportMatches(report,hash("server"),"one",token) && !reportMatches(report,hash("other"),"one",token) &&
+       !reportMatches(report,hash("server"),"one","new"),"offline report cannot cross endpoint or credential");
+    auto done=report;done["sequence"]=124;done["payload"]["status"]="done";
+    queueReport(out,done);queueReport(out,old);
+    ok(out.latest()==Json::array({done}),"latest completion survives offline replay");
     testShelf();
     Navigation nav;
     nav.previous();
@@ -129,7 +179,7 @@ int main() try {
     nav.open(ConfirmExit);
     ok(nav.row==0 && nav.row!=actionFocus(nav.page),"menu defaults to continue");
     nav.open(ConfirmExit);
-    nav.row=step(nav.row,2,1);
+    nav.row=step(nav.row,choices(nav.page),1);
     ok(nav.row==actionFocus(nav.page) && nav.trail.size()==1,"explicit exit focus, no nested menu");
     nav.previous();
     ok(nav.page==Library && nav.row==5,"menu returns to exact position");
@@ -335,6 +385,8 @@ int main() try {
     try {run();} catch(int) {}
     crash=false;
     Restore restarted=r;
+    reject([&]{restarted.resolve(true);},"new process cannot skip reviewing diverged save");
+    reject([&]{restarted.resolve(false);},"new process reviews changed progress");
     restarted.resolve(true);
     ok(scan("local").nodes==before.nodes && restarted.pending().latest().is_null(),"offline recovery after abrupt exit");
 

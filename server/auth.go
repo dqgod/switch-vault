@@ -1,10 +1,11 @@
 package main
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"fmt"
-	"golang.org/x/crypto/argon2"
 	"math/big"
 	"net"
 	"net/http"
@@ -13,9 +14,117 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"golang.org/x/crypto/argon2"
 )
 
 const sessionCookie = "__Host-switchvault"
+
+const (
+	pairingLifetime    = 5 * time.Minute
+	maxPairingAttempts = 5
+)
+
+// Protected by vault.mu. Only the issuer's response contains a plaintext
+// code. A per-process HMAC prevents brute-forcing a copied six-digit hash.
+// Retired tags are for diagnostics only and cannot authorize a device.
+type pairingState struct {
+	key, active []byte
+	expiry      time.Time
+	attempts    int
+	retired     [32]struct {
+		tag    []byte
+		reason string
+		until  time.Time
+	}
+	next int
+}
+
+func (s *pairingState) tag(code string) []byte {
+	if s.key == nil {
+		s.key = make([]byte, 32)
+		_, e := rand.Read(s.key)
+		must(e)
+	}
+	mac := hmac.New(sha256.New, s.key)
+	mac.Write([]byte(code))
+	return mac.Sum(nil)
+}
+
+func (s *pairingState) retire(reason string, at time.Time) {
+	if s.active == nil {
+		return
+	}
+	if !at.Before(s.expiry) {
+		reason = "code_expired"
+	}
+	old := &s.retired[s.next]
+	old.tag, old.reason, old.until = s.active, reason, at.Add(pairingLifetime)
+	s.next = (s.next + 1) % len(s.retired)
+	s.active = nil
+	s.attempts = 0
+}
+
+func (s *pairingState) previous(tag []byte, at time.Time) string {
+	for i := range s.retired {
+		old := &s.retired[i]
+		if at.Before(old.until) && hmac.Equal(tag, old.tag) {
+			return old.reason
+		}
+	}
+	return ""
+}
+
+func (s *pairingState) issue(at time.Time) string {
+	s.retire("code_replaced", at)
+	for {
+		n, e := rand.Int(rand.Reader, big.NewInt(1_000_000))
+		must(e)
+		code := fmt.Sprintf("%06d", n.Int64())
+		tag := s.tag(code)
+		if s.previous(tag, at) != "" {
+			continue
+		}
+		s.active, s.expiry, s.attempts = tag, at.Add(pairingLifetime), 0
+		return code
+	}
+}
+
+func (s *pairingState) requirePairingCode(code string, at time.Time) {
+	if s.active != nil && !at.Before(s.expiry) {
+		s.retire("code_expired", at)
+	}
+	tag := s.tag(code)
+	if s.active != nil && hmac.Equal(s.active, tag) {
+		return
+	}
+	// A previous screen may still show an old code. It cannot consume any
+	// guesses from a different, newly issued challenge.
+	reason := s.previous(tag, at)
+	if reason == "code_inactive" && s.active != nil {
+		reason = "code_replaced"
+	}
+	if reason == "" && s.active != nil {
+		s.attempts++
+		if s.attempts < maxPairingAttempts {
+			fail(403, "code_wrong", "配对码错误，请核对网页上的 6 位数字")
+		}
+		reason = "code_locked"
+		s.retire(reason, at)
+	}
+	switch reason {
+	case "code_used":
+		fail(403, reason, "配对码已使用，现已失效。请在网页重新生成")
+	case "code_expired":
+		fail(403, reason, "配对码已过期，请在网页重新生成")
+	case "code_locked":
+		fail(403, reason, "已连续输错 5 次，配对码已失效。请在网页重新生成")
+	case "code_replaced":
+		fail(403, reason, "配对码已更新，请使用网页上最新的配对码")
+	default:
+		fail(403, "code_inactive", "当前没有有效的配对码，请在网页的「设备与玩家」中生成")
+	}
+}
 
 func passwordHash(password, salt string) string {
 	return fmt.Sprintf("%x", argon2.IDKey([]byte(password), []byte(salt), 3, 64*1024, 2, 32))
@@ -78,7 +187,7 @@ func (c *call) password(change bool) any {
 		_, e = tx.Exec("DELETE FROM sessions")
 		must(e)
 		must(tx.Commit())
-		c.code = ""
+		c.retire("code_inactive", time.Now())
 		c.setCookie("", -1)
 	} else {
 		token := random(32)
@@ -134,16 +243,14 @@ func (v *vault) authRoutes(m *http.ServeMux) {
 		v.exec("UPDATE settings SET name=?,reserveBytes=?,backupDays=?", clean(b.Name, 60), b.ReserveBytes, b.BackupDays)
 		return c.settings()
 	})
-	v.route(m, "GET", "logs", "admin", func(c *call) any { return v.rows("SELECT * FROM audit ORDER BY rowid DESC LIMIT 300") })
+	v.route(m, "GET", "logs", "admin", func(c *call) any { return c.logs() })
 	v.route(m, "POST", "pairing-codes", "admin", func(c *call) any {
 		v.mu.Lock()
 		defer v.mu.Unlock()
-		n, e := rand.Int(rand.Reader, big.NewInt(1000000))
-		must(e)
-		v.code = fmt.Sprintf("%06d", n.Int64())
-		v.attempts = 0
-		v.expiry = time.Now().Add(5 * time.Minute)
-		return M{"code": v.code, "expiresAt": stamp(v.expiry)}
+		// Recheck the session under the password-change lock.
+		c.authenticate()
+		code := v.issue(time.Now())
+		return M{"code": code, "expiresAt": stamp(v.expiry)}
 	})
 	v.route(m, "POST", "devices/pair", "pair", func(c *call) any {
 		var b struct{ Code, Name string }
@@ -151,24 +258,13 @@ func (v *vault) authRoutes(m *http.ServeMux) {
 		name := clean(b.Name, 60)
 		v.mu.Lock()
 		defer v.mu.Unlock()
-		if v.code == "" {
-			fail(403, "code_used", "配对码已失效，请重新生成")
-		}
-		if time.Now().After(v.expiry) {
-			fail(403, "code_expired", "配对码已过期")
-		}
-		if !equal(b.Code, v.code) {
-			v.attempts++
-			if v.attempts >= 5 {
-				v.code = ""
-			}
-			fail(403, "code_wrong", "配对码错误，请检查网页上的数字")
-		}
+		at := time.Now()
+		v.requirePairingCode(b.Code, at)
 		token := random(32)
 		device := id()
 		v.exec("INSERT INTO devices(id,name,hash,lastSeen) VALUES(?,?,?,?)", device, name, digest([]byte(token)), now())
 		c.actor = device
-		v.code = ""
+		v.retire("code_used", at)
 		return M{"id": device, "name": name, "token": token}
 	})
 	v.route(m, "GET", "devices", "admin", func(c *call) any { return v.rows("SELECT id,name,revoked,lastSeen FROM devices ORDER BY rowid DESC") })

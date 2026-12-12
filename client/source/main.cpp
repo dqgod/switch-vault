@@ -1,6 +1,10 @@
 #include "app.hpp"
 
 namespace sv {
+void App::keepAwake(bool working) {
+    AppletSleep ctl;
+    awake.update(ctl,nowMs(),appletGetFocusState()==AppletFocusState_InFocus && !quit,working);
+}
 bool App::keyboard(const char* prompt,string& value,int max,bool number,bool ipv4) {
     invalidateCheck();
     SwkbdConfig c{};
@@ -75,10 +79,19 @@ void App::activate(int index) {
                     api.host=serverHost;
                     api.port=serverPort;
                     try {connect();persist();}
-                    catch (...) {
+                    catch (const std::exception& e) {
                         api=std::move(previous);
                         online=false;
                         status=endpointEdited()?"待测试":"离线";
+                        if (string(e.what()).find("授权失效")!=string::npos) {
+                            status="授权已撤销";
+                            profiles=bindings=saves=games=nullptr;
+                            matches.clear();
+                            art.erase("remote");
+                            go(Pair);
+                            notice="设备授权已失效。请在网页「设备与玩家」添加 Switch，核对指纹后输入新配对码。";
+                            return;
+                        }
                         throw;
                     }
                     notice="已确认服务器身份并连接。";
@@ -183,6 +196,7 @@ void App::activate(int index) {
         if(index==2){checkGame();return;}
         require(!focus.value("installed",false),"本机已安装，已保留原版本");
         dir(home);
+        invalidateCheck();
         transfer.start(api,focus);
         go(Tasks);break;
     case InstallReview:
@@ -293,6 +307,16 @@ void App::input(u64 down,u64 held) {
                 row=1;return;
             }
         }
+        if(page==ConfirmExit) {
+            if (touched(778,512,260,53)) {row=2;tap=true;}
+            if (row==2) {
+                if (tap || (down&HidNpadButton_A)) {
+                    awake.toggle(nowMs());
+                    back();
+                }
+                return;
+            }
+        }
         if(page==GameDetails){
             if(touched(778,512,260,53)){row=2;tap=true;}
             if(row==2){if(tap || (down&HidNpadButton_A))activate(2);return;}
@@ -399,6 +423,13 @@ void App::input(u64 down,u64 held) {
     }
 }
 void App::loop() {
+    struct RestoreIdle {
+        Awake& awake;
+        ~RestoreIdle() {
+            AppletSleep ctl;
+            awake.update(ctl,0,false,false);
+        }
+    } restoreIdle{awake};
     padConfigureInput(1,HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad);
     hidInitializeTouchScreen();
@@ -418,6 +449,7 @@ void App::loop() {
             // 按键对应的是上一帧可见的选项，不能把“暂停”解释成新的“检查安装”。
             input(down,held);
             if (quit) break;
+            keepAwake(transfer.worker.active);
             if (transfer.worker.active && transfer.worker.ended()) {
                 const bool requested=installIntent && !transfer.pause && !down && tx<0 &&
                     page==Tasks && notice.empty() && appletGetFocusState()==AppletFocusState_InFocus;
@@ -458,7 +490,7 @@ int main() {
     try {sv::App app; app.loop();return 0;}
     catch (const std::exception& e) {
         consoleInit(nullptr);
-        std::printf("Switch Vault 0.2.4\nStartup failed: %s\nPress A to close\n",e.what());
+        std::printf("Switch Vault 0.2.5\nStartup failed: %s\nPress A to close\n",e.what());
         PadState pad{};
         padConfigureInput(1,HidNpadStyleSet_NpadStandard);
         padInitializeDefault(&pad);

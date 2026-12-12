@@ -38,6 +38,7 @@ function backupReminder(s) {
 }
 
 function login(message='') {
+  stopLogSearch();
   requestNumber++;
   connecting = false;
   state = null;
@@ -91,12 +92,13 @@ async function refresh(background = false) {
     const settings = await request('/settings','GET',null,{allow401:!state});
     if (n !== requestNumber) return;
     const endpoints = ['saves','games','tasks','devices','profiles'];
-    if (page === 'settings') endpoints.push('logs');
     const rows = await Promise.all(endpoints.map(k => request('/'+k)));
     if (n !== requestNumber) return;
     state = {settings, ...Object.fromEntries(endpoints.map((k,i) => [k,rows[i] || []]))};
-    if (!background || !modal.open) render();
-    else renderJobs();
+    if (!background || !modal.open) {
+      render();
+      if (page === 'settings' && (!background || !filters.audit.result)) loadLogs(filters.audit.pages);
+    } else renderJobs();
   } catch (error) {
     if (n !== requestNumber) return;
     if (error.status === 401) return login();
@@ -114,12 +116,15 @@ async function changed(message) {
   await refresh();
   if (state && message) toast(message);
 }
-function navigate(target, reset=true) {
+function navigate(target, reset=true, taskId='') {
+  stopLogSearch();
   page = Object.hasOwn(sections,target) ? target : 'home';
   if (reset) filters = {};
+  if (taskId) filters.audit = {term:taskId,pages:['']};
   if (location.hash !== '#'+page) history.pushState(null,'','#'+page);
   if (!state) return;
   render(true);
+  if (taskId) $('#auditPanel').scrollIntoView({block:'start'});
   refresh();
 }
 function header() {
@@ -135,6 +140,7 @@ function header() {
 }
 function render(reset=false) {
   if (!state) return;
+  const typingLog = !reset && document.activeElement?.id === 'logSearch';
   const scroll = reset ? 0 : $('.workspace')?.scrollTop || 0;
   const navScroll = $('nav')?.scrollLeft || 0;
   const focus = document.activeElement?.dataset.act;
@@ -155,6 +161,7 @@ function render(reset=false) {
   if (page === 'games') updateGameCards();
   $('nav').scrollLeft = navScroll;
   if (focus && !reset && !modal.open) $(`[data-act="${CSS.escape(focus)}"]`,root)?.focus({preventScroll:true});
+  if (typingLog) $('#logSearch')?.focus({preventScroll:true});
   $('.workspace').scrollTop = scroll;
 }
 function panelHead(title,target) {
@@ -468,13 +475,14 @@ function jobRow(t, compact) {
   const localHash = t.status === 'hashing';
   const count = localHash ? t.hashed : t.offset;
   const remaining = Math.max(0,t.size-count);
-  const rate = t.status === 'active' && t.speed > 0 && (!t.remote || Date.now()-Date.parse(t.updatedAt)<30000) ? t.speed : 0;
+  const stale = t.kind === 'download' && t.stale;
+  const rate = !stale && t.status === 'active' && t.speed > 0 && (!t.remote || Date.now()-Date.parse(t.updatedAt)<30000) ? t.speed : 0;
   const pct = t.size > 0 ? Math.floor(count / t.size * 1000) / 10 : 0;
   const pending = incomplete(t);
   const choose = t.kind==='upload' && t.remote && ['active','paused','pending'].includes(t.status);
   const showExpiry = !compact && pending && t.expiresAt && !t.temporary;
-  const label = choose ? (rate ? '近期有传输' : '可续传') : statusLabels[t.status] || '状态未知';
-  const grade = t.status === 'failed' ? 'red' : choose ? 'amber' : ['paused','canceled'].includes(t.status)?'gray':'';
+  const label = stale ? '状态待更新' : choose ? (rate ? '近期有传输' : '可续传') : statusLabels[t.status] || '状态未知';
+  const grade = t.status === 'failed' ? 'red' : stale || choose ? 'amber' : ['paused','canceled'].includes(t.status)?'gray':'';
   const action = taskLabels[t.kind] || '设备任务';
   return `<div class="job ${compact?'compact':''}">
     ${compact?'':icon(t.kind==='upload'?'upload':'devices',24)}
@@ -485,8 +493,9 @@ function jobRow(t, compact) {
       ${t.size > 0 && t.status !== 'canceled' ? `<small>${localHash?'准备进度 ':''}${bytes(count)} / ${bytes(t.size)}　${pct}%
         ${rate?` · ${bytes(rate)}/秒 · ${duration(remaining/rate)}`:''}</small>`:''}
       ${showExpiry?`<small>${time(t.expiresAt,true)} 到期 · 剩余 ${bytes(t.size-t.offset)}</small>`:''}
+      ${stale?`<small>上次上报为${statusLabels[t.status]}，请在主机确认最新进度。</small>`:''}
       ${t.message?`<small class="jobNote ${t.status==='failed'?'danger':''}">${esc(t.message)}</small>`:''}
-      ${!compact && !t.temporary?`<small class="taskId">任务号 ${esc(t.id)}</small>`:''}
+      ${!compact && !t.temporary?`<div class="taskRef"><small class="taskId">任务号 ${esc(t.id)}</small>${btn('taskLog:'+t.id,'查看日志','link')}</div>`:''}
     </div>
     <div class="jobBtns">${taskControls(t)}</div>
   </div>`;
@@ -591,6 +600,7 @@ function accessChange(profileId,deviceId,grant) {
 }
 function settingsPage() {
   const s = state.settings;
+  const audit = filters.audit ??= {term:'',pages:['']};
   return `<section class="box spaced"><div class="boxTitle"><h3>${esc(s.name)}</h3>
     ${btn('configure','编辑设置','secondary','edit')}</div>
     ${facts([
@@ -604,19 +614,51 @@ function settingsPage() {
     ${backupReminder(s) ? hint(backupReminder(s)) : ''}
     <p class="muted">配置数据目录、停服备份和还原时请使用随附的部署工具。</p>
     ${btn('logout','退出登录','secondary','logout')}</section>
-    <section class="box"><div class="boxTitle"><h3>最近操作日志</h3>
-      <label class="search">${icon('search',18)}<input type="search" id="logSearch" placeholder="查找任务号、操作或状态码" aria-label="搜索日志"></label></div>
-      <div class="tableBox" id="logRows">${logs('')}</div>
+    <section class="box" id="auditPanel"><div class="boxTitle"><h3>操作日志</h3>
+      <label class="search">${icon('search',18)}<input type="search" id="logSearch" placeholder="查找任务号、操作或状态码" aria-label="搜索日志" autocomplete="off" maxlength="128" value="${esc(audit.term)}"></label></div>
+      <div id="auditResults">${logs(audit)}</div>
     </section>`;
 }
-function logs(term) {
-  if (!state.logs) return empty('正在获取操作记录');
-  const rows = state.logs.filter(l=>[l.requestId,l.actor,l.action,l.status].join(' ').toLowerCase().includes(term.toLowerCase()));
-  return rows.length ? `<table><thead><tr><th>时间</th><th>身份</th><th>操作</th><th>状态</th><th>请求编号</th></tr></thead>
-    <tbody>${rows.map(l=>`<tr><td>${time(l.createdAt,true)}</td>
-    <td>${esc(l.actor==='admin'?'管理员':l.actor==='guest'?'访客':device(l.actor))}</td>
-    <td>${esc(l.action)}</td><td>${badge(l.status,l.status>=400?'red':'')}</td><td>${esc(l.requestId)}</td></tr>`).join('')}</tbody></table>` :
-    empty('没有匹配的日志');
+function logs(audit) {
+  if (audit.error) return empty(audit.error) + btn('retryLogs','重新查询','link','reset');
+  if (!audit.result) return '<p class="muted" role="status">正在查询操作日志…</p>';
+  const {items,next} = audit.result;
+  const n = audit.pages.length;
+  const pages = `<div class="between auditNav"><small role="status">第 ${n} 页 · 本页 ${items.length} 条</small>
+    <div class="actions">${btn('prevLogs','上一页','link','left',n>1?'':'disabled')}
+    ${btn('nextLogs','下一页','link','right',next?'':'disabled')}</div></div>`;
+  if (!items.length) return pages + empty(audit.term?'没有匹配的日志':'没有更多日志');
+  return pages + `<div class="tableBox" id="logRows"><table><thead><tr><th>时间</th><th>身份</th><th>操作</th><th>HTTP</th><th>请求编号</th></tr></thead>
+    <tbody>${items.map(l=>`<tr><td>${time(l.createdAt,true)}</td>
+    <td title="${esc(l.actor)}">${esc(l.actor==='admin'?'管理员':l.actor==='guest'?'访客':device(l.actor))}</td>
+    <td>${esc(l.action)}</td><td>${badge(l.status,l.status>=400?'red':'')}</td><td>${esc(l.requestId)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+let logTimer, logController;
+function stopLogSearch() {
+  clearTimeout(logTimer);
+  logController?.abort();
+  logController = null;
+}
+function loadLogs(pages, delay=0) {
+  stopLogSearch();
+  const audit = filters.audit;
+  const controller = logController = new AbortController();
+  const params = new URLSearchParams({q:audit.term.trim(),limit:'50'});
+  if (pages.at(-1)) params.set('before',pages.at(-1));
+  Object.assign(audit,{pages,result:null,error:''});
+  $('#auditResults').innerHTML = logs(audit);
+  logTimer = setTimeout(async()=>{
+    try {
+      const result = await request('/logs?'+params,'GET',null,{signal:controller.signal});
+      if (!Array.isArray(result?.items)) throw Error('日志接口版本不匹配，请检查服务端版本。');
+      if (!controller.signal.aborted) audit.result = result;
+    } catch (error) {
+      if (!controller.signal.aborted) audit.error = error.message;
+    } finally {
+      if (!controller.signal.aborted && filters.audit===audit && page==='settings')
+        $('#auditResults').innerHTML = logs(audit);
+    }
+  },delay);
 }
 function configure() {
   const s = state.settings;
@@ -649,6 +691,10 @@ async function act(command) {
   if (!state) return;
   switch (action) {
     case 'go': return navigate(id);
+    case 'taskLog': return navigate('settings',true,id);
+    case 'retryLogs': return loadLogs(filters.audit.pages);
+    case 'nextLogs': return loadLogs([...filters.audit.pages,filters.audit.result.next]);
+    case 'prevLogs': return loadLogs(filters.audit.pages.slice(0,-1));
     case 'logout': return jobs().some(j=>j.file && incomplete(j))
       ? confirmBox('退出登录？','本次传输将停止。已确认的进度会保留，重新登录后可选回原文件。','退出登录',logout,false)
       : logout();
@@ -695,7 +741,11 @@ document.addEventListener('click', async event => {
 document.addEventListener('pointerdown',e=>{pointerDown = !!e.target.closest('#jobs button');});
 for (const event of ['pointerup','pointercancel','blur']) window.addEventListener(event,()=>{pointerDown=false;});
 root.addEventListener('input', e => {
-  if (e.target.id === 'logSearch') $('#logRows').innerHTML = logs(e.target.value.trim());
+  if (e.target.id === 'logSearch') {
+    filters.audit.term = e.target.value;
+    loadLogs([''],250);
+    return;
+  }
   if (e.target.id !== 'query') return;
   filters.query = e.target.value;
   (page==='games' ? updateGameCards : updateSaveTable)();

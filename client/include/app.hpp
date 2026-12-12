@@ -3,6 +3,7 @@
 #include "transfer.hpp"
 #include "navigation.hpp"
 #include "shelf.hpp"
+#include "awake.hpp"
 #include "install_system.hpp"
 #include <mutex>
 
@@ -26,6 +27,8 @@ struct App : Navigation {
     int selectedUser=0,selectedGame=0,historyRow=0,tx=-1,ty=-1;
     PadState pad{};
     Shelf shelf;
+    Awake awake;
+    void keepAwake(bool working);
     std::vector<string> recentArt;
     string homeLatest,homeSummary,homeRecent,homeImported;
     bool importLabelPending=false;
