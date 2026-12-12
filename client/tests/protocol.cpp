@@ -13,12 +13,69 @@ void expectFailure(F f, const string& fragment) {
     throw std::runtime_error("期望的拒绝没有发生");
 }
 
+// S1-01 在同一台隔离设备上，使用两个独立的本机用户和同名的玩家档案。
+// 使用单独的游戏，避免共享档案的并发、恢复和撤权用例影响版本号。
+void checkSameDevice(const Api& local,const Api& other) {
+    const string title="010000000000D000";
+    auto create=[&](const string& user,const string& saveId) {
+        auto profile=local.request("POST","/profiles",{{"name","同名测试玩家"}});
+        Target t{hash(user),field(profile,"id"),title,"合成进度测试","2.1",saveId,local.pin};
+        local.request("PUT","/bindings",{{"userId",t.user},{"profileId",t.profile}});
+        return t;
+    };
+    const auto a=create("s1-local-a","0000000000000011");
+    const auto b=create("s1-local-b","0000000000000012");
+    require(a.user!=b.user && a.profile!=b.profile,"同名档案标识重复");
+    auto submit=[&](const Target& t,const string& root,const string& note) {
+        auto tree=scan(root);
+        auto path=root+".zip";
+        pack(root,path,tree,tree.manifest(t.id,t.version,note));
+        return local.upload(t,path,note,operation(),false);
+    };
+    auto first=submit(a,"s1-a1","甲进城前");
+    auto second=submit(a,"s1-a2","甲结局一");
+    auto third=submit(b,"s1-b1","乙山路中");
+    auto wrong=a;
+    wrong.profile=b.profile;
+    expectFailure([&]{local.upload(wrong,"s1-a1.zip","甲进城前",operation(),false);},"绑定已变化");
+    require(other.request("GET","/saves?titleId="+title).empty(),"未共享的存档对另一设备可见");
+    std::cout<<"CHECK_S1_RENAME"<<std::endl;
+    string answer;
+    require(bool(std::cin>>answer) && answer=="continue","同名档案改名检查中断");
+    auto profiles=local.request("GET","/profiles");
+    auto history=[&](const Target& t,const string& renamed) {
+        require(field(local.binding(t.user),"profileId")==t.profile,"改名导致本机用户绑定变化");
+        require(std::any_of(profiles.begin(),profiles.end(),[&](const Json& p) {
+            return field(p,"id")==t.profile && field(p,"name")==renamed;
+        }),"改名后档案身份不符");
+        return local.request("GET","/saves?profileId="+t.profile+"&saveType=account&titleId="+title);
+    };
+    auto left=history(a,"已改名玩家甲"),right=history(b,"已改名玩家乙");
+    require(left.size()==2 && right.size()==1,"按玩家查询时版本数量不符");
+    std::set<string> contents;
+    auto verify=[&](const Json& row,const Json& original,const string& root,int version) {
+        require(row.at("id")==original.at("id") && row.at("version")==version &&
+                row.at("profileId")==original.at("profileId") && row.at("deviceId")==first.at("deviceId") &&
+                row.at("note")==original.at("note") && row.at("archiveSha256")==fileHash(root+".zip"),
+                "改名后存档记录、版本、备注或归属发生变化");
+        const auto received=root+"-received.zip";
+        local.archive(row,received);
+        auto restored=inspect(received,title);
+        require(restored.nodes==scan(root).nodes && contents.insert(restored.identity()).second,
+                "取回内容重复或与原始进度不符");
+    };
+    verify(left.at(1),first,"s1-a1",1);
+    verify(left.at(0),second,"s1-a2",2);
+    verify(right.at(0),third,"s1-b1",1);
+    std::cout<<"OK S1-01 same device, two renamed profiles, independent A v1/v2 and B v1 ZIPs, wrong binding refused"<<std::endl;
+}
+
 int main() try {
     // This executable cannot be aimed at a remote host. Only the isolated
     // companion process passes the one-time code over stdin.
-    int port,unused;
+    int port,unused,checkExpiry;
     string pin,code;
-    require(bool(std::cin>>port>>pin>>code>>unused),"缺少隔离环境");
+    require(bool(std::cin>>port>>pin>>code>>unused>>checkExpiry),"缺少隔离环境");
     Api api{"127.0.0.1",port,"",""};
     Api offline=api;
     offline.port=unused;
@@ -31,15 +88,25 @@ int main() try {
     Json pair{{"name","隔离测试机"},{"code",code}};
     expectFailure([&]{wrong.request("POST","/devices/pair",pair);},"指纹");
     require(code.size()==6 && code.find_first_not_of("0123456789")==string::npos,"隔离配对码格式错误");
+    string expired;
+    if (checkExpiry) {
+        expired=code;
+        expectFailure([&]{api.request("POST","/devices/pair",pair);},"配对码已过期，请在网页重新生成");
+        std::cout<<"CHECK_EXPIRED_PAIR"<<std::endl;
+        require(bool(std::cin>>code) && code.size()==6 && code!=expired &&
+                code.find_first_not_of("0123456789")==string::npos,"未收到新的隔离配对码");
+        pair["code"]=code;
+        std::cout<<"OK expired code received distinct expiry and reissue prompt"<<std::endl;
+    }
     string incorrect=code;
-    incorrect.back()=incorrect.back()=='0'?'1':'0';
+    do {incorrect.back()=char('0'+(incorrect.back()-'0'+1)%10);} while(incorrect==expired);
     auto invalid=pair;
     invalid["code"]=incorrect;
     expectFailure([&]{api.request("POST","/devices/pair",invalid);},"配对码错误");
     auto device=api.request("POST","/devices/pair",pair);
     api.token=field(device,"token");
     require(hexId(api.token),"隔离服务器未签发有效设备凭据");
-    expectFailure([&]{api.request("POST","/devices/pair",pair);},"配对码已使用");
+    expectFailure([&]{api.request("POST","/devices/pair",pair);},"配对码已使用，现已失效。请在网页重新生成");
     std::cout<<"OK distinct errors for incorrect six-digit and already used pairing codes"<<std::endl;
     // 用已在原服务器认证成功的客户端，仅改变端口。保留真实测试令牌和原证书指纹。
     require(api.request("GET","/profiles").is_array(),"设备凭据未通过受保护接口验证");
@@ -154,6 +221,7 @@ int main() try {
     peer.archive(external,"peer-v4.zip");
     require(fileHash("peer-v4.zip")==fileHash("normalized.zip"),"授权后 B 读取的 v4 不一致");
     std::cout<<"OK B denied list, archive and binding until explicit grant; shared v4 verified"<<std::endl;
+    checkSameDevice(peer,api);
 
     // A 已选中 v4。B 在 A 本地副本完成后、服务器保护点生成前插入 v5。
     Json inserted;

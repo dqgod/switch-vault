@@ -7,7 +7,28 @@ namespace sv {
 enum Page { Home, Library, Tasks, Settings, Players, Pair, Profiles, History, Import, GameDetails,
             AbortDownload, Recover, Forget, ConfirmExit, InstallReview };
 enum class Command { Search,Refresh,Undo,Compare,Continue,Cancel,Check,Discard,Inspect,Back };
-inline int choices(Page p){return p==GameDetails || p==ConfirmExit ? 3 : 2;}
+struct AppMenu {
+    enum { Resume, Exit, HalfHour, TwoHours, Stop, Count };
+    struct Button {int x,y,width;};
+    static constexpr Button buttons[Count]={
+        {148,512,482},{650,512,482},{148,318,316},{482,318,316},{816,318,316}
+    };
+    static int hit(int x,int y,bool timed) {
+        for (int i=0;i<(timed?Count:Stop);++i) {
+            auto b=buttons[i];
+            if (x>=b.x && x<b.x+b.width && y>=b.y && y<b.y+53) return i;
+        }
+        return -1;
+    }
+    static int move(int at,int dx,int dy,bool timed) {
+        // 退出仅能从底排的「继续使用」明确右移选中，跨排不落在退出上。
+        if (at==Stop && !timed) return Resume;
+        if (dy) return at>=HalfHour?Resume:HalfHour;
+        if (at<HalfHour) return dx>0?Exit:Resume;
+        return std::clamp(at+dx,int(HalfHour),int(timed?Stop:TwoHours));
+    }
+};
+inline int choices(Page p){return p==ConfirmExit?int(AppMenu::Count):p==GameDetails?3:2;}
 inline bool modal(Page p) {
     return p==Pair || p==Import || p==GameDetails || p==AbortDownload ||
            p==Recover || p==Forget || p==ConfirmExit || p==InstallReview;
@@ -16,7 +37,7 @@ inline bool guarded(Page p) {
     return p==Import || p==Recover || p==Forget || p==AbortDownload || p==InstallReview;
 }
 inline int initialFocus(Page p) { return guarded(p)?1:0; }
-inline int actionFocus(Page p) { return p==ConfirmExit?1:0; }
+inline int actionFocus(Page p) { return p==ConfirmExit?int(AppMenu::Exit):0; }
 inline int step(int at,int count,int direction) {
     if (count<=0) return 0;
     at=std::clamp(at,0,count-1);

@@ -2,6 +2,11 @@
 #include <cerrno>
 #ifdef __SWITCH__
 #include <switch.h>
+#elif defined(__linux__)
+#include <mbedtls/sha256.h>
+#include <sys/random.h>
+#endif
+#if defined(__SWITCH__) || defined(__linux__)
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -37,6 +42,8 @@ string operation() {
     unsigned char b[16];
 #ifdef __SWITCH__
     randomGet(b,sizeof b);
+#elif defined(__linux__)
+    require(getentropy(b,sizeof b)==0,"随机数失败");
 #else
     require(BCryptGenRandom(nullptr,b,sizeof b,BCRYPT_USE_SYSTEM_PREFERRED_RNG)==0,"随机数失败");
 #endif
@@ -46,6 +53,13 @@ struct Sha::State {
 #ifdef __SWITCH__
     Sha256Context ctx;
     State() { sha256ContextCreate(&ctx); }
+#elif defined(__linux__)
+    mbedtls_sha256_context ctx;
+    State() {
+        mbedtls_sha256_init(&ctx);
+        require(mbedtls_sha256_starts_ret(&ctx,0)==0,"SHA-256 初始化失败");
+    }
+    ~State() {mbedtls_sha256_free(&ctx);}
 #else
     BCRYPT_ALG_HANDLE alg = nullptr;
     BCRYPT_HASH_HANDLE ctx = nullptr;
@@ -61,6 +75,8 @@ Sha::~Sha() = default;
 void Sha::update(const void* b,size_t n) {
 #ifdef __SWITCH__
     sha256ContextUpdate(&state->ctx,b,n);
+#elif defined(__linux__)
+    require(mbedtls_sha256_update_ret(&state->ctx,static_cast<const unsigned char*>(b),n)==0,"读取校验数据失败");
 #else
     require(n <= UINT32_MAX && !BCryptHashData(state->ctx,(PUCHAR)b,(ULONG)n,0),"读取校验数据失败");
 #endif
@@ -69,6 +85,8 @@ string Sha::finish() {
     alignas(8) unsigned char b[32];
 #ifdef __SWITCH__
     sha256ContextGetHash(&state->ctx,b);
+#elif defined(__linux__)
+    require(mbedtls_sha256_finish_ret(&state->ctx,b)==0,"校验失败");
 #else
     require(!BCryptFinishHash(state->ctx,b,sizeof b,0),"校验失败");
 #endif
@@ -77,7 +95,7 @@ string Sha::finish() {
 string digest(const void* b,size_t n) { Sha h; h.update(b,n); return h.finish(); }
 
 File::File(const string& p,const char* mode) {
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__linux__)
     f = std::fopen(p.c_str(),mode);
 #else
     f = _wfopen(fs::u8path(p).c_str(),fs::u8path(mode).c_str());
@@ -90,7 +108,7 @@ void File::write(const void* b,size_t n) {
 }
 void File::flush() {
     require(std::fflush(f)==0,"写入未完成");
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__linux__)
     require(fsync(fileno(f))==0,"文件同步失败");
 #else
     require(_commit(_fileno(f))==0,"文件同步失败");
@@ -116,7 +134,7 @@ string fileHash(const string& p) {
 void renameFile(const string& a,const string& b) {
     require(std::rename(a.c_str(),b.c_str())==0,"文件归档失败，已保留现场");
 }
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__linux__)
 static struct stat info(const string& p) {
     struct stat st{};
     require(stat(p.c_str(),&st)==0,"文件信息不可用");

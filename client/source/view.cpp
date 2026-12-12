@@ -196,7 +196,7 @@ void App::listPage() {
     }
     if (page==Settings) {
         screen.text(220,113,18,firmware+"    SD 可用 "+human(free),grey,990);
-        screen.text(325,599,17,"Switch Vault 0.2.5    ·    "+(device.diagnostics.empty()?"设备  "+name:device.diagnostics),grey);
+        screen.text(325,599,17,"Switch Vault 0.2.6    ·    "+(device.diagnostics.empty()?"设备  "+name:device.diagnostics),grey);
     }
     if (!n) {
         screen.text(59,240,24,!online?"请先在设置中连接服务器":page==History?
@@ -342,13 +342,36 @@ void App::details() {
         body="清除 SD 卡上的服务器凭据，并保留全部存档。\n如需同时撤销授权，请到网页「设备与玩家」操作。";
         cta="长按 A 两秒，解除配对";
     } else if (page==ConfirmExit) {
-        body=transfer.worker.active?"下载任务正在进行。退出会保留断点，下次可在「传输任务」继续。":
-            "退出后会回到 Homebrew Menu。已保存的配置和备份会保留。";
-        cta="继续使用";
-        secondary=transfer.worker.active?"暂停并退出":"退出程序";
-        bool manual=awake.manual(nowMs());
-        body+="\n\n临时防休眠只在本应用前台有效，退出后自动结束。\n下载、备份、导入期间会自动保持唤醒。仍可手动休眠。";
-        screen.button(778,512,260,manual?"结束临时防休眠":"防休眠 30 分钟",row==2);
+        const auto minutes=awake.minutes(nowMs());
+        const bool working=transfer.worker.active;
+        const auto button=[&](int index,const string& label) {
+            const auto b=AppMenu::buttons[index];
+            screen.button(b.x,b.y,b.width,label,row==index);
+        };
+        if (minutes || working) {
+            const string status=!awake.active?"防休眠未生效":minutes?
+                "计时剩余 "+to_string(minutes)+" 分钟":"任务防休眠已开启";
+            screen.text(823,169,21,status,awake.active?accent:danger,308);
+        }
+        screen.text(148,216,20,"仅在本程序前台保持唤醒，退出后自动结束。仍可按电源键手动休眠。",grey,984);
+        screen.text(148,265,24,"临时防休眠",white);
+        screen.text(320,270,19,minutes?"再次选择时长会从现在重新计时":"选择要保持唤醒的时长",grey);
+        button(AppMenu::HalfHour,"30 分钟");
+        button(AppMenu::TwoHours,"2 小时");
+        if (minutes) button(AppMenu::Stop,"结束计时");
+        else {
+            const auto b=AppMenu::buttons[AppMenu::Stop];
+            screen.box(b.x,b.y,b.width,53,dark,11);
+            screen.text(b.x+18,b.y+11,22,"未开启计时",grey);
+        }
+        screen.box(148,402,984,1,pale,0);
+        screen.text(148,424,20,working?"正在下载。结束计时后，任务仍会保持唤醒。":
+                    "下载、备份和导入期间会自动保持唤醒。",white,984);
+        screen.text(148,457,19,working?"退出会暂停下载并保留断点，下次可在「传输任务」继续。":
+                    "退出后回到 Homebrew Menu，已保存的配置和备份会保留。",grey,984);
+        button(AppMenu::Resume,"继续使用");
+        button(AppMenu::Exit,working?"暂停并退出":"退出程序");
+        return;
     }
     screen.text(148,222,22,body,white,page==GameDetails?664:975,8);
     screen.button(148,512,344,cta,row==0);
@@ -388,6 +411,7 @@ void App::draw() {
         status+"    "+serverHost+":"+to_string(serverPort);
     screen.text(57,670,18,connection,online || serverHost.empty()?accent:danger,365);
     screen.text(434,670,18,page==Home?"方向键选中   A 确认   X 备份   Y 历史   － 用户   L / R 栏目   ＋ 菜单":
+                page==ConfirmExit?"上下切换行      左右选择      A 确认      B 取消":
                 page==History?"方向键选中    A 确认    Y 只读比对    B 返回    ＋ 菜单":
                 page<=Settings?"方向键选中      A 确认      B 返回      L / R 切换栏目      ＋ 菜单":
                 "方向键选中      A 确认      B 返回      ＋ 菜单",white);

@@ -36,11 +36,12 @@ if($FullTest){
     Invoke-VaultBuild powershell.exe @('-NoProfile','-NonInteractive','-File','tests/deploy-switch.test.ps1')
     Invoke-VaultBuild python (@('-X','utf8','client/tests/run.py','--cache',(Join-Path $Cache 'nsdk'))+$net)
     Invoke-VaultBuild python @('-B','-X','utf8','client/tests/frames/run.py','--cache',(Join-Path $Cache 'nsdk'))
-    Invoke-VaultBuild python @('-B','-X','utf8','client/tests/offline_recovery.py','--cache',(Join-Path $Cache 'nsdk'),'--offline')
     Invoke-VaultBuild python (@('-B','-X','utf8','client/tests/content_plan_test.py','--cache',(Join-Path $Cache 'nsdk'))+$net)
     Invoke-VaultBuild python @('-B','-X','utf8','client/tests/install_check.py')
     Invoke-VaultBuild python (@('-B','-X','utf8','client/tests/install_replay_test.py','--cache',(Join-Path $Cache 'nsdk'))+$net)
     Invoke-VaultBuild python (@('-X','utf8','client/tests/protocol.py','--server','dist/test/switch-vault.exe','--cache',(Join-Path $Cache 'nsdk'))+$net)
+    # protocol.py 已按摘要准备好 TLS 和 ZIP 测试依赖。恢复用例只连接自己的回环实例。
+    Invoke-VaultBuild python @('-B','-X','utf8','client/tests/offline_recovery.py','--cache',(Join-Path $Cache 'nsdk'),'--offline','--server','dist/test/switch-vault.exe')
     if(!(Test-Path node_modules/playwright-core) -and !$Offline){Invoke-VaultBuild npm.cmd @('ci','--no-audit','--no-fund','--ignore-scripts')}
     Invoke-VaultBuild node @('tests/web-e2e.cjs','dist/test/switch-vault.exe','dist/test/web')
     Invoke-VaultBuild node @('tests/guide.cjs','dist/test')

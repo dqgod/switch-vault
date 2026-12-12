@@ -6,10 +6,13 @@ namespace sv {
 struct Awake {
     using Time=std::uint64_t;
     static constexpr Time duration=30*60*1000;
-    Time until=0, retryAt=0;
-    bool owned=false, active=false, fallback=false;
+    static constexpr Time twoHours=120*60*1000;
+    static constexpr Time pulseInterval=20000;
+    Time until=0, retryAt=0, pulseAt=0;
+    bool owned=false, active=false, fallback=false, pulseOK=false;
     bool manual(Time now) const {return until>now;}
-    void toggle(Time now) {until=manual(now)?0:now+duration;retryAt=0;}
+    void start(Time now,Time length=duration) {until=now+length;}
+    void cancel() {until=0;}
     unsigned minutes(Time now) const {return manual(now)?unsigned((until-now+59999)/60000):0;}
 
     template<class Control> void update(Control& ctl,Time now,bool foreground,bool working) {
@@ -19,15 +22,23 @@ struct Awake {
             retryAt=0;active=false;fallback=false;
             return;
         }
-        if (now<retryAt) return;
-        bool disabled=false;
-        if (ctl.get(disabled) && !disabled && ctl.set(true)) {
-            owned=true;
+        if (now>=retryAt) {
+            bool disabled=false;
             if (!ctl.get(disabled)) disabled=false;
+            else if (!disabled) {
+                owned=ctl.set(true);
+                if (owned && !ctl.get(disabled)) disabled=false;
+            }
+            fallback=!disabled;
+            retryAt=now+5000;
         }
-        fallback=!disabled;
-        active=disabled || ctl.pulse();
-        retryAt=now+(disabled?5000:active?20000:5000);
+        // 即使系统已确认禁用自动休眠，也单独上报前台活动。重新计时和切换任务
+        // 不得提前触发下一次上报，长时间挂起后也只补一次。
+        if (now>=pulseAt) {
+            pulseOK=ctl.pulse();
+            pulseAt=now+pulseInterval;
+        }
+        active=!fallback || pulseOK;
     }
 };
 #ifdef __SWITCH__

@@ -103,7 +103,7 @@ try {
     [BitConverter]::GetBytes([uint64]64).CopyTo($blob,128+24)
     [BitConverter]::GetBytes([uint64]16384).CopyTo($blob,128+32)
     [Text.Encoding]::ASCII.GetBytes('Switch Vault').CopyTo($blob,192)
-    [Text.Encoding]::ASCII.GetBytes('0.2.5').CopyTo($blob,192+0x3060)
+    [Text.Encoding]::ASCII.GetBytes('0.2.6').CopyTo($blob,192+0x3060)
     [IO.File]::WriteAllBytes($target,$blob)
     [IO.File]::WriteAllText($foreign,'inert notices')
     $targetHash = (Get-FileHash -LiteralPath $target).Hash.ToLowerInvariant()
@@ -119,6 +119,7 @@ try {
         '0.2.2' = '9bfd981e577ae646e8503b0788be9bbb515acf229acbe9d602f5d76d5c43a24f'
         '0.2.3' = 'dbd16ac7ecae40422c8e5c5741a113fb8976e0a86888985577d73187759f077a'
         '0.2.4-rc1' = '7bf23604e0e8f750657e21f5ce7275e1cb0b6e8f30cd23789d56e6f43c600de0'
+        '0.2.5' = 'f8dda5d3b1452993245e3c25d69ffbb21aa7713ac5dd89109ca2ad73a0d444a7'
         '0.2.4' = '0ed3bc928eb34a76c5039f5be26494ead809e96c9d8bc76a844759fe4b82810b'
     }
     foreach ($version in $versions.Keys) {

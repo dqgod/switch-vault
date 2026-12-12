@@ -17,6 +17,9 @@ bool App::keyboard(const char* prompt,string& value,int max,bool number,bool ipv
     swkbdConfigSetReturnButtonFlag(&c,0);
     swkbdConfigSetStringLenMax(&c,max);
     char buffer[512]{};
+    // 系统键盘独占前台，调用返回后由主循环按剩余时间重新取得请求。
+    AppletSleep ctl;
+    awake.update(ctl,nowMs(),false,false);
     auto rc=swkbdShow(&c,buffer,sizeof buffer);
     swkbdClose(&c);
     if (R_FAILED(rc)) return false;
@@ -233,6 +236,7 @@ void App::activate(int index) {
         free=sdFree();
         go(Tasks);break;
     case ConfirmExit:
+        if (index!=AppMenu::Exit) return;
         installIntent=false;
         transfer.pause=true;
         quit=true;
@@ -281,7 +285,10 @@ void App::command(Command choice) {
 void App::input(u64 down,u64 held) {
     if (down || tx>=0) dirty=true;
     bool foreground=appletGetFocusState()==AppletFocusState_InFocus;
-    if (!foreground) {installIntent=false;if (holdArmed) dirty=true;cancelHold();return;}
+    if (!foreground) {
+        if (page==ConfirmExit && row==AppMenu::Exit) {row=AppMenu::Resume;dirty=true;}
+        installIntent=false;if (holdArmed) dirty=true;cancelHold();return;
+    }
     if (!notice.empty()) {
         installIntent=false;
         cancelHold();
@@ -292,6 +299,29 @@ void App::input(u64 down,u64 held) {
     if (down&HidNpadButton_B) {back();return;}
     const int dx=down&HidNpadButton_AnyRight?1:down&HidNpadButton_AnyLeft?-1:0;
     const int dy=down&HidNpadButton_AnyDown?1:down&HidNpadButton_AnyUp?-1:0;
+    if (page==ConfirmExit) {
+        cancelHold();
+        const auto now=nowMs();
+        const bool timed=awake.manual(now);
+        if (row==AppMenu::Stop && !timed) {
+            // 刚过期的「结束计时」不能将同一帧的确认转交给别的按钮。
+            row=AppMenu::Resume;dirty=true;
+            return;
+        }
+        if (dx || dy) {row=AppMenu::move(row,dx,dy,timed);return;}
+        if (tx>=0 || pressed) {
+            const auto hit=AppMenu::hit(tx,ty,timed);
+            if (hit<0) return;
+            row=hit;
+            if (row==AppMenu::Exit) return; // 退出必须松开触屏后单独按 A。
+        } else if (!(down&HidNpadButton_A)) return;
+        if (row==AppMenu::Exit) {activate(row);return;}
+        if (row==AppMenu::HalfHour) awake.start(now);
+        if (row==AppMenu::TwoHours) awake.start(now,Awake::twoHours);
+        if (row==AppMenu::Stop) awake.cancel();
+        back();
+        return;
+    }
     if (modal(page)) {
         if (dx || dy) {
             if(page==InstallReview && !review.value("ready",false) && !review.value("verify",false)){
@@ -305,16 +335,6 @@ void App::input(u64 down,u64 held) {
             cancelHold();row=tx<510?0:1;
             if(page==InstallReview && !review.value("ready",false) && !review.value("verify",false) && row==0){
                 row=1;return;
-            }
-        }
-        if(page==ConfirmExit) {
-            if (touched(778,512,260,53)) {row=2;tap=true;}
-            if (row==2) {
-                if (tap || (down&HidNpadButton_A)) {
-                    awake.toggle(nowMs());
-                    back();
-                }
-                return;
             }
         }
         if(page==GameDetails){
@@ -332,7 +352,7 @@ void App::input(u64 down,u64 held) {
             if (page==Import) importSave();
             else if (page==Recover) recover(true);
             else activate(row);
-        } else if ((down&HidNpadButton_A) || (tap && page!=ConfirmExit)) activate(row);
+        } else if ((down&HidNpadButton_A) || tap) activate(row);
         return;
     }
     if (page<=Settings) {
@@ -449,7 +469,7 @@ void App::loop() {
             // 按键对应的是上一帧可见的选项，不能把“暂停”解释成新的“检查安装”。
             input(down,held);
             if (quit) break;
-            keepAwake(transfer.worker.active);
+            keepAwake(transfer.worker.active && !transfer.worker.ended());
             if (transfer.worker.active && transfer.worker.ended()) {
                 const bool requested=installIntent && !transfer.pause && !down && tx<0 &&
                     page==Tasks && notice.empty() && appletGetFocusState()==AppletFocusState_InFocus;
@@ -478,6 +498,8 @@ void App::loop() {
         // 动画期间由帧缓冲提交限速，避免每帧额外等待 16 ms。
         if (!animating() || !notice.empty()) svcSleepThread(16000000);
     }
+    quit=true;
+    keepAwake(false);
     invalidateCheck();
     if (transfer.worker.active) {
         transfer.pause=true;
@@ -490,7 +512,7 @@ int main() {
     try {sv::App app; app.loop();return 0;}
     catch (const std::exception& e) {
         consoleInit(nullptr);
-        std::printf("Switch Vault 0.2.5\nStartup failed: %s\nPress A to close\n",e.what());
+        std::printf("Switch Vault 0.2.6\nStartup failed: %s\nPress A to close\n",e.what());
         PadState pad{};
         padConfigureInput(1,HidNpadStyleSet_NpadStandard);
         padInitializeDefault(&pad);

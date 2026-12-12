@@ -1,5 +1,8 @@
 // S3-04，仅供 offline_recovery.py 在隔离目录启动。链接正式的恢复、双槽记录和 ZIP 实现。
 #include "engine.hpp"
+#ifdef SV_RECONNECT
+#include "recovery_reports.inc"
+#endif
 #define NOMINMAX
 #include <windows.h>
 #include <filesystem>
@@ -9,9 +12,65 @@ using namespace sv;
 
 namespace {
 const string titleId="0100123456789000";
+Json session;
+string selectedId="source",pointId="point";
+int pointVersion=8;
 Target account() {
-    return {hash("synthetic-user"),"player",titleId,"隔离测试","1.0","0000000000000001",hash("synthetic-vault")};
+    return {hash("synthetic-user"),field(session,"profile","player"),titleId,"隔离测试","1.0","0000000000000001",
+            field(session,"pin",hash("synthetic-vault"))};
 }
+#ifdef SV_RECONNECT
+App app;
+void configure(const string& mode) {
+    string line;
+    require(bool(std::getline(std::cin,line)),"缺少测试实例配置");
+    session=Json::parse(line,nullptr,false);
+    require(session.is_object() && hexId(field(session,"device"),32) &&
+            hexId(field(session,"profile"),32) && hexId(field(session,"pin")),"无效的测试实例");
+    app.deviceId=field(session,"device");
+    if (mode=="interrupt" || mode=="reconnect") {
+        app.api={"127.0.0.1",session.at("port").get<int>(),field(session,"pin"),field(session,"token")};
+        require(hexId(app.api.token) && app.api.probe()==app.api.pin,"临时服务身份不符");
+    } else require(!session.contains("port") && !session.contains("token"),"离线进程不得获得访问凭据或端口");
+    if (mode!="interrupt") {
+        selectedId=objectId(field(session,"source"));
+        pointId=objectId(field(session,"point"));
+    }
+    pointVersion=2;
+}
+Json findVersion(const string& id) {
+    const auto versions=app.api.request("GET","/saves?profileId="+account().profile+
+                                       "&saveType=account&titleId="+titleId);
+    require(versions.size()==2,"服务器应只保留导入源与保护版本");
+    for (const auto& item:versions)
+        if (item.at("id")==id && item.at("available")==true && item.at("deleted")==false &&
+            item.at("deviceId")==app.deviceId) return item;
+    throw std::runtime_error("未找到本次恢复的版本");
+}
+void checkQueue() {
+    auto queue=app.outbox.latest();
+    require(queue.is_array() && queue.size()==1,"未持久化唯一的离线恢复结果");
+    const auto& item=queue.front();
+    require(item.at("id")==session.at("op") && item.at("server")==account().server &&
+            item.at("device")==app.deviceId && item.at("payload").at("kind")=="restore" &&
+            item.at("payload").at("status")=="failed" && item.at("release")=="" &&
+            item.at("body").at("replacementId")==pointId,"待补报的任务、设备或恢复点不符");
+}
+void reconnect() {
+    require(Journal("state/pending").latest().is_null(),"离线恢复仍未完成");
+    checkQueue();
+    app.syncReports();
+    require(app.outbox.latest()==Json::array(),"服务端未确认补报");
+    auto point=findVersion(pointId);
+    require(point.at("protected")==true && point.at("version")==pointVersion &&
+            point.at("archiveSha256")==session.at("zipHash") && findVersion(selectedId).at("version")==1,
+            "服务重启后原始版本或保护点发生变化");
+    app.api.archive(point,"confirmed.zip");
+    require(fileHash("confirmed.zip")==session.at("zipHash") &&
+            inspect("confirmed.zip",titleId).nodes==scan("save").nodes,"远程保护点与离线恢复结果不一致");
+    std::cout<<"OK S3-04 已补报并清队，原服务器确认 v2 的 ID、保护标记、SHA-256 和下载内容"<<std::endl;
+}
+#endif
 Json version(const string& path,bool protection) {
     return {{"profileId","player"},{"titleId",titleId},{"saveType","account"},
             {"id",protection?"point":"source"},{"version",protection?8:3},{"protected",protection},
@@ -19,7 +78,8 @@ Json version(const string& path,bool protection) {
 }
 [[noreturn]] void waitForKill(const string& stage) {
     auto job=Journal("state/pending").latest();
-    require(job.at("target")==account().key() && job.at("point")=="point" && job.at("pointVersion")==8,
+    require(job.at("target")==account().key() && job.at("source")==selectedId &&
+            job.at("point")==pointId && job.at("pointVersion")==pointVersion,
             "中断前未写入完整的恢复任务");
     auto path="state/"+objectId(field(job,"op"))+".original.zip";
     require(fileHash(path)==job.at("zipHash") && inspect(path,titleId).identity()==job.at("before"),
@@ -28,7 +88,8 @@ Json version(const string& path,bool protection) {
     require((actual==job.at("before"))==(stage=="before") && (actual==job.at("after"))==(stage=="after"),
             "未到达指定中断阶段");
     // 先关闭标记文件再公布就绪。父进程据 PID 确认后通过进程句柄强制终止本进程。
-    auto data=Json{{"pid",GetCurrentProcessId()},{"stage",stage},{"op",job.at("op")}}.dump();
+    auto data=Json{{"pid",GetCurrentProcessId()},{"stage",stage},{"op",job.at("op")},
+                   {"source",job.at("source")},{"point",job.at("point")},{"zipHash",job.at("zipHash")}}.dump();
     File f("ready.tmp","wb");
     f.write(data.data(),data.size());
     f.close();
@@ -70,10 +131,34 @@ void startImport(const string& stage) {
         action("save",MiB);
         waitForKill(stage);
     }};
-    r.run(version("incoming.zip",false),"incoming.zip",GiB,[&](const string& op,const string& path) {
-        // 无服务器、无网络。只在实际导出的 ZIP 与原始目录相同后返回合成保护点回执。
+    Json selected;
+#ifdef SV_RECONNECT
+    if (!session.is_null()) {
+        r.device=app.deviceId;
+        app.api.request("PUT","/bindings",{{"userId",r.target.user},{"profileId",r.target.profile}});
+        selected=app.api.upload(r.target,"incoming.zip","隔离导入源",operation(),false);
+        selectedId=objectId(field(selected,"id"));
+        require(selected.at("version")==1 && selected.at("protected")==false,"导入源版本异常");
+        erase("incoming.zip");
+        app.api.archive(selected,"incoming.zip");
+        require(inspect("incoming.zip",titleId).nodes==next.nodes,"重新下载的导入源有误");
+    } else
+#endif
+    selected=version("incoming.zip",false);
+    r.run(selected,"incoming.zip",GiB,[&](const string& op,const string& path) {
         require(++protectedCount==1 && !writes && path=="state/"+op+".original.zip" &&
                 inspect(path,titleId).nodes==before.nodes,"保护点内容或顺序错误");
+#ifdef SV_RECONNECT
+        if (!session.is_null()) {
+            const auto point=app.api.upload(r.target,path,"导入前自动备份",op,true);
+            pointId=objectId(field(point,"id"));
+            const auto checked=findVersion(pointId);
+            require(checked.at("archiveSha256")==point.at("archiveSha256") &&
+                    checked.at("version")==pointVersion && checked.at("protected")==true,
+                    "中断前服务未确认保护版本");
+            return checked;
+        }
+#endif
         return version(path,true);
     });
     throw std::runtime_error("未发生预期进程中断");
@@ -97,6 +182,16 @@ void restart(const string& stage,const string& mode) {
         action("save",MiB);
     }};
     auto job=r.pending().latest();
+#ifdef SV_RECONNECT
+    if (!session.is_null()) {
+        if (mode=="reconnect") {reconnect();return;}
+        r.onResult=[&](const Json& item,const string& state) {
+            require(item==job && r.pending().latest()==job,"结果入队之前已丢失任务");
+            app.report(item,state);
+        };
+        if (mode=="recheck") checkQueue();
+    }
+#endif
     if (mode=="recheck") {
         require(job.is_null() && r.resolve(true)=="没有未完成的导入" && writes==0,"再次启动重复执行了恢复");
         auto last=r.last().latest();
@@ -106,8 +201,8 @@ void restart(const string& stage,const string& mode) {
         else require(last.is_null(),"未成功导入却生成了撤销记录");
         return;
     }
-    require(job.at("target")==account().key() && job.at("source")=="source" && job.at("point")=="point" &&
-            job.at("pointVersion")==8 && r.last().latest().is_null(),"新进程没有识别到中断现场");
+    require(job.at("target")==account().key() && job.at("source")==selectedId && job.at("point")==pointId &&
+            job.at("pointVersion")==pointVersion && r.last().latest().is_null(),"新进程没有识别到中断现场");
     const auto actual=scan("save").identity();
     if (stage=="partial") {
         if (mode=="guard")
@@ -153,11 +248,19 @@ void restart(const string& stage,const string& mode) {
 }
 
 int main(int argc,char** argv) try {
-    require(argc==4 && hexId(argv[1],32),"请通过 offline_recovery.py 启动");
-    const string token=argv[1],stage=argv[2],mode=argv[3];
+    require((argc==4 || argc==5) && hexId(argv[1],32),"请通过 offline_recovery.py 启动");
+    const string token=argv[1],stage=argv[2],mode=argv[argc-1];
     require(std::filesystem::current_path().filename().u8string()=="case-"+token &&
             fileHash("scope")==hash(token),"隔离目录身份不符");
     require(stage=="before" || stage=="partial" || stage=="after","未知阶段");
+    if (argc==5) {
+#ifdef SV_RECONNECT
+        require(string(argv[3])=="loopback" && stage=="partial","回环测试只允许部分写入场景");
+        configure(mode);
+#else
+        throw std::runtime_error("没有编译回环测试驱动");
+#endif
+    }
     if (mode=="interrupt") startImport(stage);
     else restart(stage,mode);
     return 0;

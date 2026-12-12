@@ -10,6 +10,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $known = @(
+    'f8dda5d3b1452993245e3c25d69ffbb21aa7713ac5dd89109ca2ad73a0d444a7', # 0.2.5
     '0ed3bc928eb34a76c5039f5be26494ead809e96c9d8bc76a844759fe4b82810b', # 0.2.4
     '7bf23604e0e8f750657e21f5ce7275e1cb0b6e8f30cd23789d56e6f43c600de0', # 0.2.4-rc1
     'dbd16ac7ecae40422c8e5c5741a113fb8976e0a86888985577d73187759f077a', # 0.2.3
@@ -58,8 +59,8 @@ if ($Deploy) {
     if ($ptr -gt $blob.Length -or [BitConverter]::ToUInt64($blob,$aset+32) -ne 16384 -or
         $aset + $ptr + 16384 -gt $blob.Length -or
         $ascii.GetString($blob,$aset+$ptr,512).Split([char]0)[0] -cne 'Switch Vault' -or
-        $ascii.GetString($blob,$aset+$ptr+0x3060,16).Split([char]0)[0] -cne '0.2.5') {
-        throw '程序名称或版本不符。请选择 Switch Vault 0.2.5。'
+        $ascii.GetString($blob,$aset+$ptr+0x3060,16).Split([char]0)[0] -cne '0.2.6') {
+        throw '程序名称或版本不符。请选择 Switch Vault 0.2.6。'
     }
 }
 $checkRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($VerifyDirectory)

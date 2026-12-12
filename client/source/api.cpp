@@ -5,6 +5,8 @@
 #include <cerrno>
 #ifdef __SWITCH__
 #include <switch.h>
+#endif
+#if defined(__SWITCH__) || defined(__linux__)
 #include <sys/socket.h>
 #include <arpa/inet.h>
 #include <poll.h>
@@ -25,6 +27,9 @@ static bool parseServerAddress(const string& host,in_addr& address) {
     const auto first=ntohl(address.s_addr)>>24;
 #ifdef __SWITCH__
     if (first==127) return false;
+#elif defined(__linux__)
+    // Linux 仅构建隔离传输测试，绝不使用外部服务器。
+    if (ntohl(address.s_addr)!=0x7f000001) return false;
 #endif
     return first>0 && first<224;
 }
@@ -36,6 +41,14 @@ namespace {
 static int randomBytes(void*,unsigned char* b,size_t n) {
 #ifdef __SWITCH__
     randomGet(b,n);
+    return 0;
+#elif defined(__linux__)
+    while (n) {
+        const size_t amount=std::min<size_t>(n,256);
+        if (getentropy(b,amount)) return -1;
+        b+=amount;
+        n-=amount;
+    }
     return 0;
 #else
     return BCryptGenRandom(nullptr,b,(ULONG)n,BCRYPT_USE_SYSTEM_PREFERRED_RNG);
@@ -62,7 +75,7 @@ struct Connection {
         require(api.port>0 && api.port<=65535 && parseServerAddress(api.host,addr.sin_addr),
                 "请在设置中填写有效的服务器 IPv4 地址和端口");
         addr.sin_port=htons(static_cast<uint16_t>(api.port));
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__linux__)
         int fd=net.fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
         require(fd>=0 && mbedtls_net_set_nonblock(&net)==0,"网络初始化失败");
         if (::connect(fd,reinterpret_cast<sockaddr*>(&addr),sizeof addr)!=0) {
@@ -155,7 +168,7 @@ Reply perform(const Api& api,const Request& q) {
     Reply r;
     r.pin=stream.fingerprint;
     string head=q.method+" "+q.route+" HTTP/1.0\r\nHost: "+api.host+":"+to_string(api.port)+
-                "\r\nUser-Agent: SwitchVault/0.2.5\r\nConnection: close\r\nAccept-Encoding: identity\r\n";
+                "\r\nUser-Agent: SwitchVault/0.2.6\r\nConnection: close\r\nAccept-Encoding: identity\r\n";
     if (!probe && !pair) {
         require(!api.token.empty() && api.token.find_first_of("\r\n ")==string::npos,"请先完成配对");
         head+="Authorization: Bearer "+api.token+"\r\n";

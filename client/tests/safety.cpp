@@ -122,30 +122,75 @@ int main() try {
     Awake power;
     power.update(sys,0,true,false);
     ok(!sys.held && !power.active && !sys.writes,"idle follows system preference");
-    power.toggle(50);
+    power.start(50);
     power.update(sys,51,true,false);
-    ok(sys.held && power.active && power.minutes(51)==30 && sys.writes==1,"temporary keep-awake");
-    power.update(sys,120,false,false);
-    ok(!sys.held && !power.active && power.manual(120),"background drops app request");
-    power.update(sys,200,true,false);
-    ok(sys.held && power.active && power.minutes(50+Awake::duration-1)==1,"foreground reacquires before deadline");
+    ok(sys.held && power.active && power.minutes(51)==30 && sys.writes==1 && sys.pulses==1,
+       "manual timer disables sleep and reports activity immediately");
+    for (auto now:{52,5051,10051,15051,20050}) power.update(sys,now,true,false);
+    ok(sys.pulses==1 && sys.writes==1,"checking the sleep flag does not bypass activity throttle");
+    power.update(sys,20051,true,false);
+    ok(sys.held && sys.pulses==2 && !power.fallback,"activity repeated after 20 seconds with sleep disabled");
+    power.update(sys,20100,false,true);
+    power.update(sys,85000,false,true);
+    ok(!sys.held && !power.active && power.manual(85000) && sys.pulses==2,
+       "background drops owned request and does not report activity even during a transfer");
+    power.update(sys,85001,true,false);
+    ok(sys.held && power.active && power.minutes(50+Awake::duration-1)==1 && sys.pulses==3,
+       "foreground reacquires before deadline without replaying missed pulses");
     power.update(sys,50+Awake::duration,true,false);
-    ok(!sys.held && !power.active && !power.manual(50+Awake::duration),"temporary keep-awake expires");
-    power.update(sys,2000000,true,true);
-    power.toggle(2000001);power.toggle(2000002);
-    power.update(sys,2000002,true,true);
-    ok(sys.held && power.active && !power.manual(2000002),"transfer stays awake after canceling manual timer");
-    power.update(sys,2000003,true,false);
-    ok(!sys.held,"task completion releases request");
-    sys.held=true;int n=sys.writes;
-    power.update(sys,2000010,true,true);power.update(sys,2000011,false,false);
-    ok(sys.held && sys.writes==n,"preexisting sleep block never cleared by us");
-    sys.held=false;sys.available=false;
-    power.update(sys,2000020,true,true);power.update(sys,2000021,true,true);
-    ok(sys.pulses==1 && power.active && power.fallback,"inactivity fallback is throttled");
-    sys.pulseOK=false;
-    power.update(sys,2020020,true,true);
-    ok(!power.active,"failed fallback not represented as active");
+    ok(!sys.held && !power.active && !power.manual(50+Awake::duration) && sys.pulses==3,
+       "30 minute timer expires without a final pulse");
+    power.start(2000000,Awake::twoHours);
+    power.update(sys,2000000,true,false);
+    power.start(2000001,Awake::twoHours);
+    power.update(sys,2000001,true,false);
+    ok(power.minutes(2000001)==120 && power.until==9200001 && sys.pulses==4,
+       "two-hour renewal starts from now and does not add extra activity reports");
+    power.start(9140000,Awake::twoHours);
+    power.update(sys,9200001,true,false);
+    ok(power.minutes(9200001)==119 && power.until==16340000 && sys.held && sys.pulses==5,
+       "renewal crosses the original two-hour expiry without releasing");
+    power.update(sys,16340000,true,false);
+    ok(!power.active && !sys.held && !power.minutes(16340000) && sys.pulses==5,
+       "renewed timer expires at its exact deadline");
+    {
+        Awake task;
+        IdleControl ctl;
+        task.start(0);
+        task.update(ctl,0,true,true);
+        task.cancel();
+        task.update(ctl,100,true,true);
+        ok(ctl.held && task.active && !task.manual(100) && ctl.pulses==1,
+           "canceling manual timer does not interrupt task or send extra pulse");
+        task.start(1000);
+        for (int i=1;i<=7200;i++) task.update(ctl,i*1000,true,true);
+        ok(ctl.held && task.active && !task.manual(7200000) && ctl.pulses==361 && ctl.writes==1,
+           "two-hour task continues after manual timeout with one activity report per 20 seconds");
+        task.update(ctl,7200001,true,false);
+        task.update(ctl,7260000,true,false);
+        ok(!ctl.held && !task.active && ctl.pulses==361,"task completion releases request and ends activity");
+        ctl.held=true;int n=ctl.writes;
+        task.update(ctl,7300000,true,true);task.update(ctl,7300001,false,false);
+        ok(ctl.held && ctl.writes==n && ctl.pulses==362,"preexisting sleep block never cleared by us");
+    }
+    {
+        Awake timer;
+        IdleControl ctl;
+        ctl.available=false;
+        timer.start(0,Awake::twoHours);
+        timer.update(ctl,0,true,false);
+        timer.update(ctl,19999,true,false);
+        ok(ctl.pulses==1 && timer.active && timer.fallback,"inactivity fallback is throttled");
+        ctl.pulseOK=false;
+        timer.update(ctl,20000,true,false);
+        ok(!timer.active && ctl.pulses==2,"failed fallback not represented as active");
+        ctl.available=true;
+        timer.update(ctl,25000,true,false);
+        ok(timer.active && ctl.held && ctl.pulses==2,"system retry is independent of activity reporting");
+        timer.cancel();
+        timer.update(ctl,26000,true,false);
+        ok(!ctl.held && !timer.active && !timer.manual(26000),"stop timer releases owned block immediately");
+    }
     Journal out("reports");
     const string token=hash("current");
     Json report={{"id",operation()},{"server",hash("server")},{"credential",hash(token)},

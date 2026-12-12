@@ -144,10 +144,94 @@ void navigation() {
     key(a,downKey);settle(a);home(a,5,2);
     key(a,HidNpadButton_Plus);draw(a);EXPECT(a.page==ConfirmExit);
     key(a,HidNpadButton_B);settle(a);home(a,5,2);
-    key(a,HidNpadButton_Plus);key(a,leftKey);draw(a);EXPECT(a.row==2);
-    key(a,HidNpadButton_A);draw(a);EXPECT(a.page==Home && a.awake.minutes(testFrameTime)==30);
-    key(a,HidNpadButton_Plus);tap(a,975,537);draw(a);
+}
+void sleepMenu() {
+    scenario="manual sleep controls, timer renewal and menu positions";
+    App a;seed(a,3);settle(a);
+    constexpr auto plus=HidNpadButton_Plus,confirm=HidNpadButton_A,cancel=HidNpadButton_B;
+    const auto render=[&] {
+        a.keepAwake(a.transfer.worker.active);
+        draw(a);
+    };
+    const auto focus=[&](int index) {
+        render();
+        EXPECT(a.page==ConfirmExit && a.row==index);
+        // 独立于正式坐标表，核对五个按钮的实际高亮位置。
+        const int x[]={178,680,178,512,846};
+        for (int i=0;i<5;i++) EXPECT((pixel(x[i],i<2?538:344)==accent)==(i==index));
+        EXPECT(!a.quit && activated==-1);
+    };
+    activated=-1;
+    key(a,rightKey);settle(a);
+    key(a,plus);focus(0);
+    EXPECT(pixel(846,344)==dark);
+    key(a,upKey);focus(2);
+    key(a,rightKey);focus(3);
+    key(a,rightKey);focus(3); // 未计时时跳过结束按钮。
+    key(a,cancel);render();
+    EXPECT(a.page==Home && a.selectedGame==1 && !a.awake.manual(testFrameTime));
+    key(a,plus);key(a,upKey);key(a,confirm);render();
+    EXPECT(a.page==Home && a.awake.minutes(testFrameTime)==30 && sleepDisabled && pulses==1);
+    key(a,plus);focus(0);
+    EXPECT(pixel(846,344)==pale);
+    key(a,upKey);key(a,rightKey);key(a,confirm);render();
+    EXPECT(a.page==Home && a.awake.minutes(testFrameTime)==120 && pulses==1);
+    const auto previous=a.awake.until;
+    testFrameTime+=60*60*1000;
+    key(a,plus);focus(0);
+    EXPECT(a.awake.minutes(testFrameTime)==60 && pulses==2);
+    key(a,upKey);key(a,rightKey);key(a,confirm);render();
+    EXPECT(a.page==Home && a.awake.until>previous && a.awake.minutes(testFrameTime)==120);
+    key(a,plus);key(a,upKey);key(a,rightKey);key(a,rightKey);focus(4);
+    key(a,downKey|confirm);focus(0);
+    key(a,upKey);key(a,rightKey);key(a,rightKey);key(a,confirm);render();
+    EXPECT(a.page==Home && !a.awake.manual(testFrameTime) && !sleepDisabled);
+
+    scenario="menu taps, gaps and timer expiration";
+    key(a,plus);tap(a,900,344);focus(0);
+    for(int x:{147,464,481,798,815,1132}) {tap(a,x,344);focus(0);}
+    for(int y:{317,371}) {tap(a,530,y);focus(0);}
+    tap(a,148,344);render();
+    EXPECT(a.page==Home && a.awake.minutes(testFrameTime)==30);
+    key(a,plus);tap(a,797,344);render();
+    EXPECT(a.page==Home && a.awake.minutes(testFrameTime)==120);
+    key(a,plus);tap(a,816,344);render();
     EXPECT(a.page==Home && !a.awake.manual(testFrameTime));
+    key(a,plus);tap(a,500,344);render();
+    key(a,plus);key(a,upKey);key(a,rightKey);key(a,rightKey);focus(4);
+    testFrameTime=a.awake.until;
+    key(a,confirm);focus(0); // 到期那一帧的 A 不能改变菜单或退出。
+    EXPECT(!sleepDisabled && !a.awake.manual(testFrameTime));
+    tap(a,180,538);render();
+    EXPECT(a.page==Home && a.selectedGame==1 && activated==-1);
+
+    scenario="menu exit needs separate explicit confirmation";
+    key(a,plus);key(a,rightKey|confirm);focus(1);
+    key(a,upKey|confirm);focus(2);
+    key(a,downKey|confirm);focus(0);
+    a.tx=850;a.ty=538;a.pressed=true;
+    key(a,confirm);focus(1);
+    a.tx=a.ty=-1;key(a,confirm);focus(1);
+    a.pressed=false;
+    testFocus=0;key(a,confirm);focus(0);
+    testFocus=1;key(a,cancel);render();
+    EXPECT(a.page==Home && !a.quit && activated==-1);
+    a.transfer.worker.active=true;
+    key(a,plus);tap(a,540,344);render();
+    key(a,plus);tap(a,961,344);render();
+    EXPECT(a.page==Home && !a.awake.manual(testFrameTime) && sleepDisabled);
+    key(a,plus);tap(a,910,540);focus(1);
+    const int before=pulses;
+    testFocus=0;testFrameTime+=30000;
+    key(a,confirm);focus(0);
+    EXPECT(!sleepDisabled && pulses==before);
+    testFocus=1;focus(0);
+    EXPECT(sleepDisabled && pulses==before+1);
+    a.transfer.worker.active=false;render();
+    EXPECT(!sleepDisabled && activated==-1);
+    key(a,rightKey);focus(1);key(a,confirm);
+    EXPECT(activated==1); // 测试桩记录退出动作，不关闭测试进程。
+    activated=-1;
 }
 void touches() {
     // 第五格向右滚动 80ms 时，首卡尚未完全离开。刻意等到动画理论结束时
@@ -262,7 +346,7 @@ void transitions() {
 }
 
 int main() try {
-    preflight();navigation();touches();cache();transitions();
+    preflight();navigation();sleepMenu();touches();cache();transitions();
     std::cout<<"PASS offline UI, draws="<<draws<<", checks="<<assertions<<"\n";
     return 0;
 } catch(const std::exception& error) {

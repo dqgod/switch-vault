@@ -1,0 +1,75 @@
+2026-12-13  Switch Vault 0.2.6  Windows x64
+NRO SHA-256 ff1763c7f26d677890c71390548fc6277bf1ab70f13f31dd180cef6325bfef92
+构建及隔离回归输出节选，已去除机器路径和进程号
+PASS 56 次离线自测。没有读取或写入用户配置，也没有调用 SSH。
+OK 15 0.2.5 read-only
+OK 16 0.2.5 upgrade and .nro backup
+PASS 36 isolated checks
+OK 2 manual timer disables sleep and reports activity immediately
+OK 3 checking the sleep flag does not bypass activity throttle
+OK 4 activity repeated after 20 seconds with sleep disabled
+OK 5 background drops owned request and does not report activity even during a transfer
+OK 6 foreground reacquires before deadline without replaying missed pulses
+OK 7 30 minute timer expires without a final pulse
+OK 8 two-hour renewal starts from now and does not add extra activity reports
+OK 10 renewed timer expires at its exact deadline
+OK 11 canceling manual timer does not interrupt task or send extra pulse
+OK 12 two-hour task continues after manual timeout with one activity report per 20 seconds
+OK 13 task completion releases request and ends activity
+OK 14 preexisting sleep block never cleared by us
+OK 15 inactivity fallback is throttled
+OK 17 system retry is independent of activity reporting
+OK 18 stop timer releases owned block immediately
+OK 54 long sleep gap cannot confirm
+OK 59 long sleep gap cannot confirm
+OK 64 long sleep gap cannot confirm
+OK 69 long sleep gap cannot confirm
+OK 74 long sleep gap cannot confirm
+PASS 149 isolated checks
+PASS offline UI, draws=451, checks=1484
+PASS 136 content plan tests with synthetic data
+OK 26 conflicting foreground prevents missing-title inference
+OK 41 another foreground application
+OK 64 checked flag cannot mask a conflicting foreground result
+OK 78 foreground changed during verification
+PASS 80 installation checks with synthetic service responses
+PASS 41 isolated receipt checks. No device, network or installer.
+OK S1-01 same device, two renamed profiles, independent A v1/v2 and B v1 ZIPs, wrong binding refused
+PASS device token revoked, original files preserved
+OK S1-01 server denied mismatched profile, 3 distinct ZIP hashes and payloads verified
+OK S3-04 before  已中断进程，新进程离线处理并再次启动核对
+OK S3-04 两槽均已校验，强制中断后单独破坏较新任务槽 pending.0 的摘要
+OK S3-04 未核对或核对后进度改变，均拦截回滚并保留新进度
+OK S3-04 partial  已中断进程，新进程离线处理并再次启动核对
+OK S3-04 after  已中断进程，新进程离线处理并再次启动核对
+OK S3-04 临时服务已退出，后续离线进程不接收端口或令牌
+OK S3-04 两槽均已校验，强制中断后单独破坏较新任务槽 pending.0 的摘要
+OK S3-04 未核对或核对后进度改变，均拦截回滚并保留新进度
+OK S3-04 已补报并清队，原服务器确认 v2 的 ID、保护标记、SHA-256 和下载内容
+OK OPS-03 恢复失败补报按任务号唯一命中，未记录密码、配对码、会话或设备凭据
+OK S3-04 管理端核实补报结果，远端保护副本与本地 ZIP 逐字节相同
+OK S3-04 partial  已中断进程，新进程离线处理并再次启动核对
+PASS S3-04 四次 Windows 进程中断，含真实回环服务停启、离线恢复与重连补报。未验证实际断电。
+[Web] 浏览器 159.0.8154.59
+[Web] 登录、错误密码、创建玩家通过
+[Web] 配对码、模拟设备授权、解除、改名和撤销通过
+[Web] M0-02 通过，重启新进程后 v1 完全一致 fe30ad5d27cd6de0a719de7e1c8489dcbdfb340bd07a93c0fb200bd03591a1d0
+[Web] 外部 ZIP、损坏拦截、下载再导入、备注、收藏保护、回收站、搜索和历史通过
+[Web] 上传中断、重启后拒绝同名同大小错误文件、正确续传通过 [ 0, 8388608, 16777216 ] 19baf2c62b939723555a316fdaf5ac93e984f9fe047802ff5e2e50fcbe3b3b88
+[Web] PNG 封面 2560×1440 等比缩至 1280×720 通过
+[Web] 响应丢失后自动续传、合成 PFS0 容器仅网页上架与下架通过
+[Web] 网页拖放、取消未完成上传通过
+[Web] 单字节传输错误被服务器拦截，原任务重试成功
+[Web] 合成 NSZ 整流压缩样本上传、摘要、上架和下架通过 257e4d26a5ecebfae5ea381a5bd50b26f4a84eb9fe95f2c1fac4698a1b5a0809
+[Web] OPS-03 设备下载状态待更新、旧任务检索、稳定翻页、字面搜索和移动布局通过
+[Web] 网页在容量不足时拦截新上传通过
+[Web] 未验证包上架拦截、封面、元数据、移动布局、设置、日志、改密和退出通过
+OK quick guide 1440 900
+OK quick guide 390 844
+
+C1-02  独立运行 --check-expiry
+C1-02 waiting for natural expiry, compiling native test during the wait
+OK wrong loopback port refused before authentication
+OK expired code received distinct expiry and reissue prompt
+OK distinct errors for incorrect six-digit and already used pairing codes
+OK changed certificate: TLS handshake completed, zero HTTP bytes received

@@ -38,7 +38,8 @@ def test_unit():
         "app.cpp": [("User App::user()", "void App::persist()"),
                     ("void App::search()", "void App::loadSaves()"),
                     ("bool App::matchesDownload", "void App::nextVersion")],
-        "main.cpp": [("bool App::touched", "void App::activate"),
+        "main.cpp": [("void App::keepAwake", "bool App::keyboard"),
+                     ("bool App::touched", "void App::activate"),
                      ("void App::input", "void App::loop")],
         "transfer.cpp": [("Count Transfer::total", "void Transfer::load")],
     }

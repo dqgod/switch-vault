@@ -20,8 +20,16 @@ struct PadState {};
 struct Framebuffer {};
 inline u64 testFrameTime=10000;
 inline u32 framebufferPixels[1280*720];
-inline int appletGetFocusState() {return 1;}
+inline int testFocus=1;
+inline int appletGetFocusState() {return testFocus;}
 constexpr int AppletFocusState_InFocus=1;
+inline bool sleepDisabled=false;
+inline int pulses=0;
+struct AppletSleep {
+    bool get(bool& disabled) const {disabled=sleepDisabled;return true;}
+    bool set(bool disabled) const {sleepDisabled=disabled;return true;}
+    bool pulse() const {++pulses;return true;}
+};
 enum : u64 {
     HidNpadButton_A=1, HidNpadButton_B=2, HidNpadButton_X=4, HidNpadButton_Y=8,
     HidNpadButton_AnyLeft=16, HidNpadButton_AnyRight=32,
