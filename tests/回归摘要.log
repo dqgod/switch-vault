@@ -1,0 +1,441 @@
+all modules verified
+ok  	switchvault/server	2.060s	coverage: 82.3% of statements
+PASS 56 次离线自测。没有读取或写入用户配置，也没有调用 SSH。
+OK 1 0.1.0 read-only
+OK 2 0.1.0 upgrade and .nro backup
+OK 3 0.1.2 read-only
+OK 4 0.1.2 upgrade and .nro backup
+OK 5 0.2.0 read-only
+OK 6 0.2.0 upgrade and .nro backup
+OK 7 0.2.1 read-only
+OK 8 0.2.1 upgrade and .nro backup
+OK 9 0.2.2 read-only
+OK 10 0.2.2 upgrade and .nro backup
+OK 11 absent project, no writes
+OK 12 fresh install and notices
+OK 13 same version is idempotent
+OK 14 resume after stage
+OK 15 resume after backup rename
+OK 16 resume interrupted first install
+OK 17 unknown program
+OK 18 conflict preserved switch-vault-stage-d177ab3354dc-a7c927702aae.nro
+OK 19 conflict preserved switch-vault-backup-d177ab3354dc.nro
+OK 20 conflict preserved THIRD_PARTY_NOTICES.txt
+OK 21 activation failure restored old version
+OK 22 retry after rollback
+OK 23 no arbitrary hash override
+OK 24 explicit version mismatch
+OK 25 unverified backup
+OK 26 ambiguous staged copies
+OK 27 case-insensitive conflict
+OK 28 package checksum mismatch
+PASS 28 isolated checks
+OK 1 home back stays on home
+OK 2 detail can focus back
+OK 3 install checks reachable without starting a transfer
+OK 4 default is back from install
+OK 5 inspection returns to detail button
+OK 6 preserve list position
+OK 7 menu defaults to continue
+OK 8 explicit exit focus, no nested menu
+OK 9 menu returns to exact position
+OK 10 list return and empty navigation
+OK 11 page jump wraps correctly with short or empty lists
+OK 12 home shelf, backup, history and return
+OK 13 high-risk action defaults to back
+OK 14 focus loss cancels confirmation
+OK 15 changing selection cancels hold
+OK 16 long sleep gap cannot confirm
+OK 17 two-second action fires exactly once
+OK 18 high-risk action defaults to back
+OK 19 focus loss cancels confirmation
+OK 20 changing selection cancels hold
+OK 21 long sleep gap cannot confirm
+OK 22 two-second action fires exactly once
+OK 23 high-risk action defaults to back
+OK 24 focus loss cancels confirmation
+OK 25 changing selection cancels hold
+OK 26 long sleep gap cannot confirm
+OK 27 two-second action fires exactly once
+OK 28 high-risk action defaults to back
+OK 29 focus loss cancels confirmation
+OK 30 changing selection cancels hold
+OK 31 long sleep gap cannot confirm
+OK 32 two-second action fires exactly once
+OK 33 high-risk action defaults to back
+OK 34 focus loss cancels confirmation
+OK 35 changing selection cancels hold
+OK 36 long sleep gap cannot confirm
+OK 37 two-second action fires exactly once
+OK 38 ZIP v1 UTF-8, zero length and empty directory
+OK 39 wrong Title ID
+OK 40 parent traversal
+OK 41 manifest hash mismatch
+OK 42 ZIP export and independent reread
+OK 43 compare identical contents independent of archive note
+OK 44 compare counts files excluding directories
+OK 45 compare includes empty directory differences
+OK 46 compare hashes same-length local files
+OK 47 compare reports insufficient quota without import
+OK 48 compare reports missing quota
+OK 49 quota read failure retries only Inspect and preserves uncertainty
+OK 50 Inspect failure not suppressed
+OK 51 ambiguous identity must not fall back
+OK 52 game still running blocks comparison
+OK 53 post-scan errors never retried as quota errors
+OK 54 only explicitly failed quota reads reached Inspect
+OK 55 compare rejects malformed profileId
+OK 56 compare rejects malformed titleId
+OK 57 compare rejects malformed saveType
+OK 58 compare rejects malformed available
+OK 59 compare rejects malformed deleted
+OK 60 compare rejects malformed id
+OK 61 compare rejects malformed saveId
+OK 62 compare rejects malformed version
+OK 63 compare rejects malformed archiveSha256
+OK 64 compare rejects malformed size
+OK 65 compare validates local user identifier
+OK 66 compare rejects changed archive hash
+OK 67 compare rejects damaged manifest despite valid outer hash
+OK 68 compare rejects manifest title mismatch
+OK 69 compare never opens write access or creates archives, pending state or restore history
+OK 70 NACP line breaks, UTF-8 clipping
+OK 71 read-only inspection independent of save capacity
+OK 72 unknown preflight quota blocks restore
+OK 73 wrong player
+OK 74 device save blocked
+OK 75 bad transport hash
+OK 76 busy game
+OK 77 not enough target space
+OK 78 not enough SD space
+OK 79 server did not confirm backup
+OK 80 reject invalid protection confirmation: id
+OK 81 reject invalid protection confirmation: version
+OK 82 reject invalid protection confirmation: deleted
+OK 83 reject invalid protection confirmation: size
+OK 84 reject invalid protection confirmation: protected
+OK 85 preflight failures preserve original
+OK 86 v3 restored, protected v6, stale file removed
+OK 87 undo by stable ID, independent v7 does not displace restore point
+OK 88 post-commit mismatch
+OK 89 verified rollback
+OK 90 rollback failed
+OK 91 pending journal retained
+OK 92 comparison blocked during recovery
+OK 93 comparison preserves existing recovery and undo records
+OK 94 write locked while recovery pending
+OK 95 unknown current data requires consent
+OK 96 offline recovery cannot cross user boundary
+OK 97 explicit local rollback
+OK 98 offline recovery after abrupt exit
+OK 99 reject 200 on Range
+OK 100 wrong range
+OK 101 wrong ETag
+OK 102 revoked device
+OK 103 insufficient peak capacity
+OK 104 duplicate segment
+OK 105 corrupt complete package
+OK 106 64-bit offset crosses 4 GiB using sparse parts
+OK 107 resume above 4 GiB
+OK 108 task-scoped cancel
+OK 109 no success on unsupported/failed/unverified/wrong storage
+PASS 109 isolated checks
+OK 1 canonical immutable identity
+OK 2 absent authorization hint defaults to rights check
+OK 3 rights-dependent package keeps mandatory check
+OK 4 no-ticket hint preserved separately from system authorization
+OK 5 type confusion in rights flag
+OK 6 game published invalid
+OK 7 game verified invalid
+OK 8 index mismatch gameId
+OK 9 index mismatch sha256
+OK 10 index mismatch titleId
+OK 11 index mismatch size
+OK 12 index mismatch contentVersion
+OK 13 index mismatch chunkSize
+OK 14 index mismatch installedSize
+OK 15 invalid application ID 010000000000F000
+OK 16 invalid application ID 0100123456789800
+OK 17 invalid application ID 0000000000000000
+OK 18 invalid application ID 01001234567890X0
+OK 19 invalid version -1
+OK 20 invalid version 3.5
+OK 21 invalid version 4294967296
+OK 22 invalid version "0"
+OK 23 non-Meta first
+OK 24 unlisted type
+OK 25 duplicate content
+OK 26 duplicate metadata
+OK 27 oversized Meta
+OK 28 undersized program
+OK 29 expanded total limit
+OK 30 content hash prefix
+OK 31 invalid SHA-256
+OK 32 missing control
+OK 33 missing program
+OK 34 excess entries
+OK 35 odd hexadecimal
+OK 36 nonhexadecimal
+OK 37 byte-for-byte database projection without input mutation
+OK 38 different title
+OK 39 different version
+OK 40 patch not application
+OK 41 incompatible platform
+OK 42 invalid extension length
+OK 43 content count mismatch
+OK 44 unexpected dependency count
+OK 45 unknown application attributes
+OK 46 preset storage target
+OK 47 partial content install
+OK 48 invalid committed flag
+OK 49 download requires newer system
+OK 50 reserved bits
+OK 51 wrong patch id
+OK 52 application requires newer system
+OK 53 requires additional application version
+OK 54 body hash changed after valid CNMT seal
+OK 55 body content id mismatch
+OK 56 content length mismatch
+OK 57 unknown content attributes
+OK 58 content type mismatch
+OK 59 missing main program
+OK 60 missing main control record
+OK 61 unknown system version
+OK 62 installed system too old
+OK 63 wrong CNMT digest
+OK 64 truncated CNMT
+OK 65 trailing CNMT bytes
+OK 66 malformed oversized binary manifest
+OK 67 CNMT duplicate record
+OK 68 duplicate Program id offset
+OK 69 distinct Program id offset preserved
+OK 70 duplicate Control id offset
+OK 71 distinct Control id offset preserved
+OK 72 five-byte size above 4 GiB preserved
+OK 73 incorrect source length 4095
+OK 74 bad length never sent to writer
+OK 75 incorrect source length 4097
+OK 76 bad length never sent to writer
+OK 77 bad staged digest prevents return
+OK 78 no successful commit on integrity error
+OK 79 storage callback failure propagates
+OK 80 new task has no staged bytes
+OK 81 resume exact segment boundary
+OK 82 missing final segment
+OK 83 re-hash 256 MiB boundary and unaligned tail in bounded 4 MiB reads
+OK 84 successful reads preserve cache
+OK 85 stop when temporary destination rejects write
+OK 86 failed copy preserves cache
+OK 87 same-length corruption in final segment
+OK 88 mismatch leaves original segments unchanged
+OK 89 oversize final segment
+OK 90 task cleanup isolated from unrelated data
+OK 91 reject path-like archive identity
+OK 92 incomplete staged cache is rejected
+OK 93 no backend touched for missing cache
+OK 94 ticket requirement blocks entry
+OK 95 unverified ticket cannot stage, publish or announce
+OK 96 same-size corrupt cache detected before staging
+OK 97 no backend side effects before complete digest verification
+OK 98 guard refusal authorize1
+OK 99 guard refusal performs no write
+OK 100 guard refusal preflight1
+OK 101 guard refusal performs no write
+OK 102 unknown system version blocks the first write
+OK 103 only read-only checks on version failure
+OK 104 precommit exception begin0
+OK 105 only temporary state cleared after begin0
+OK 106 precommit exception append1
+OK 107 only temporary state cleared after append1
+OK 108 precommit exception seal2
+OK 109 only temporary state cleared after seal2
+OK 110 precommit exception metadata
+OK 111 only temporary state cleared after metadata
+OK 112 precommit exception authorize2
+OK 113 only temporary state cleared after authorize2
+OK 114 precommit exception preflight2
+OK 115 only temporary state cleared after preflight2
+OK 116 system content metadata hash invalid
+OK 117 invalid metadata rejected before any program content is staged
+OK 118 changed second system check fails closed
+OK 119 no commit on changed preflight
+OK 120 unconfirmed temporary cleanup requires manual inspection
+OK 121 preserve evidence on failed rollback
+OK 122 registration interruption is pending publish0
+OK 123 published record is not silently treated as removed
+OK 124 registration interruption is pending publish1
+OK 125 published record is not silently treated as removed
+OK 126 registration interruption is pending checkpoint
+OK 127 published record is not silently treated as removed
+OK 128 registration interruption is pending commitMeta
+OK 129 published record is not silently treated as removed
+OK 130 registration interruption is pending announce
+OK 131 published record is not silently treated as removed
+OK 132 ordered guards, staging, registration, metadata and announcement
+OK 133 peak and remaining capacity checks
+OK 134 captured content and exact projected DB record
+OK 135 progress reflects actual transaction phases
+OK 136 all transaction outcomes leave the verified source cache unchanged
+PASS 136 content plan tests with synthetic data
+OK 1 per-query NS 0x410 requires independent empty inventory and grants no rights
+OK 2 per-query NS 0x410 requires independent empty inventory and grants no rights
+OK 3 per-query NS 0x410 requires independent empty inventory and grants no rights
+OK 4 per-query NS 0x410 requires independent empty inventory and grants no rights
+OK 5 per-query NS 0x410 requires independent empty inventory and grants no rights
+OK 6 per-query NS 0x410 requires independent empty inventory and grants no rights
+OK 7 per-query NS 0x410 requires independent empty inventory and grants no rights
+OK 8 0x410 with residual NS application record
+OK 9 0x410 with existing application
+OK 10 0x410 conflicts with existing NS entity
+OK 11 0x410 with SD-only content metadata
+OK 12 0x410 with built-in-only content metadata
+OK 13 0x410 on NS enumeration is an error
+OK 14 incomplete NS enumeration cannot prove absence
+OK 15 0x410 on SD index is an error
+OK 16 0x410 on internal index is an error
+OK 17 0x410 on account lookup is an error
+OK 18 0x410 initializing NS is an error
+OK 19 other metadata count errors cannot be ignored
+OK 20 malformed count cannot prove absence
+OK 21 non-exact entity result cannot be masked to 0x410
+OK 22 other rights errors cannot be ignored
+OK 23 different user cannot use the missing-title path
+OK 24 existing rights record cannot be replaced by inferred NoRecord
+OK 25 unknown firmware prevents missing-title inference
+OK 26 conflicting foreground prevents missing-title inference
+OK 27 insufficient SD space prevents missing-title staging
+OK 28 0x410 reading content rows is not a valid title lookup
+OK 29 no title found, records alone never prove authorization
+OK 30 matching uid + title record
+OK 31 empty result allows only conditional staging and never proves ownership
+OK 32 another user is not authority
+OK 33 rights service failure fails closed
+OK 34 unknown without error still blocks staging
+OK 35 stale empty result cannot mask query error
+OK 36 failed verification cannot be reused for staging
+OK 37 unknown firmware blocks staging
+OK 38 no selected user
+OK 39 reject synthetic/system titles
+OK 40 reject patch id
+OK 41 another foreground application
+OK 42 same game used as homebrew host
+OK 43 applet mode
+OK 44 content service inaccessible
+OK 45 unreadable application record
+OK 46 SD full
+OK 47 insufficient remaining peak capacity
+OK 48 orphan NS application record
+OK 49 incomplete NCM record
+OK 50 explicit NoRights takes priority
+OK 51 unrecognized metadata rights value blocks verification
+OK 52 no verify with rights service failure
+OK 53 no verify for different user
+OK 54 checking installed content with no record grants no license
+OK 55 different version
+OK 56 unknown content version distinct from zero
+OK 57 internal storage does not count
+OK 58 wrong title id
+OK 59 metadata without asynchronous check
+OK 60 progress, completion and full requery
+OK 61 verification is not an install authorization
+OK 62 checked flag cannot mask unknown rights
+OK 63 checked flag cannot mask an account query error
+OK 64 checked flag cannot mask a conflicting foreground result
+OK 65 system check failed
+OK 66 detail check failed
+OK 67 unknown system compatibility
+OK 68 system version too low
+OK 69 mismatched SD file size
+OK 70 storage changed during verification
+OK 71 all async operations closed
+OK 72 rights query failed after async request
+OK 73 rights owner changed after async request
+OK 74 matching record became empty after async request
+OK 75 explicit denial during verification
+OK 76 unexpected rights status during verification
+OK 77 title not found after verification retains pending state
+OK 78 foreground changed during verification
+OK 79 system requirements became unreadable
+OK 80 content size changed during verification
+PASS 80 installation checks with synthetic service responses
+OK 1 only an unregistered state may enter empty-scene checks
+OK 2 mismatch device
+OK 3 mismatch deviceId
+OK 4 mismatch download
+OK 5 mismatch game
+OK 6 mismatch identity
+OK 7 mismatch installedSize
+OK 8 mismatch jobHash
+OK 9 mismatch planHash
+OK 10 mismatch schema
+OK 11 mismatch server
+OK 12 mismatch size
+OK 13 mismatch task
+OK 14 mismatch titleId
+OK 15 mismatch user
+OK 16 mismatch version
+OK 17 invalid version type
+OK 18 missing record
+OK 19 substituted content
+OK 20 repeated temporary ID
+OK 21 nonhex placeholder
+OK 22 claimed creation without placeholder
+OK 23 sealed without creation
+OK 24 non-sequential staging
+OK 25 ambiguous registration
+OK 26 unknown phase
+OK 27 missing start marker
+OK 28 possible registration always requires full system verification
+OK 29 registration hole
+OK 30 uncommitted metadata
+OK 31 fully registered record eligible for read-only check
+OK 32 altered persisted task verifiedLocal
+OK 33 altered persisted task available
+OK 34 altered persisted task installUser
+OK 35 altered persisted task server
+OK 36 altered persisted task device
+OK 37 altered persisted task task
+OK 38 altered persisted task installOperation
+OK 39 altered persisted task plan
+OK 40 job digest changed
+OK 41 ticket-dependent plan
+PASS 41 isolated receipt checks. No device, network or installer.
+OK wrong loopback port refused before authentication
+OK TLS pin, single-use pairing, device and profile binding
+OK C++ MiniZip to Go and back, UTF-8, empty entries, retry and conflict
+OK read-only comparison of real HTTPS ZIP with independent local tree
+OK protected version 2, restored prior version, undo with version 3
+OK TLS install index, per-content 206, byte count and SHA-256
+OK two HTTP range responses and SHA-256, synthetic transport only
+OK unpublished object denied, normalized browser ZIP accepted
+PASS device token revoked, original files preserved
+[Web] 浏览器 159.0.8154.59
+[Web] 登录、错误密码、创建玩家通过
+[Web] 配对码、模拟设备授权、解除、改名和撤销通过
+[Web] M0-02 通过，重启新进程后 v1 完全一致 fe30ad5d27cd6de0a719de7e1c8489dcbdfb340bd07a93c0fb200bd03591a1d0
+[Web] 外部 ZIP、损坏拦截、下载再导入、备注、收藏保护、回收站、搜索和历史通过
+[Web] 上传中断、重启后拒绝同名同大小错误文件、正确续传通过 [ 0, 8388608, 16777216 ] 19baf2c62b939723555a316fdaf5ac93e984f9fe047802ff5e2e50fcbe3b3b88
+[Web] PNG 封面 2560×1440 等比缩至 1280×720 通过
+[Web] 响应丢失后自动续传、合成 PFS0 容器仅网页上架与下架通过
+[Web] 网页拖放、取消未完成上传通过
+[Web] 单字节传输错误被服务器拦截，原任务重试成功
+[Web] 合成 NSZ 整流压缩样本上传、摘要、上架和下架通过 257e4d26a5ecebfae5ea381a5bd50b26f4a84eb9fe95f2c1fac4698a1b5a0809
+[Web] 网页在容量不足时拦截新上传通过
+[Web] 未验证包上架拦截、封面、元数据、移动布局、设置、日志、改密和退出通过
+OK quick guide 1440 900
+OK quick guide 390 844
+SHA256          0DBEA08754B8DCCB20653C42EB1BDE04780672620E2D9BC8D1ED6F2256A997BD
+SHA256          DBD16AC7ECAE40422C8E5C5741A113FB8976E0A86888985577D73187759F077A
+[Web] 浏览器 146.0.3856.84
+[Web] 登录、错误密码、创建玩家通过
+[Web] 配对码、模拟设备授权、解除、改名和撤销通过
+[Web] M0-02 通过，重启新进程后 v1 完全一致 fe30ad5d27cd6de0a719de7e1c8489dcbdfb340bd07a93c0fb200bd03591a1d0
+[Web] 外部 ZIP、损坏拦截、下载再导入、备注、收藏保护、回收站、搜索和历史通过
+[Web] 上传中断、重启后拒绝同名同大小错误文件、正确续传通过 [ 0, 8388608, 16777216 ] 19baf2c62b939723555a316fdaf5ac93e984f9fe047802ff5e2e50fcbe3b3b88
+[Web] PNG 封面 2560×1440 等比缩至 1280×720 通过
+[Web] 响应丢失后自动续传、合成 PFS0 容器仅网页上架与下架通过
+[Web] 网页拖放、取消未完成上传通过
+[Web] 单字节传输错误被服务器拦截，原任务重试成功
+[Web] 合成 NSZ 整流压缩样本上传、摘要、上架和下架通过 257e4d26a5ecebfae5ea381a5bd50b26f4a84eb9fe95f2c1fac4698a1b5a0809
+[Web] 网页在容量不足时拦截新上传通过
+[Web] 未验证包上架拦截、封面、元数据、移动布局、设置、日志、改密和退出通过

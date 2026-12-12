@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# Linux / Docker，发行目录只需 switch-vault、Dockerfile 和本脚本。
+set -Eeuo pipefail
+umask 077
+die() { echo "Switch Vault：$*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "请使用 sudo 运行这个脚本"
+bundle=$(cd -- "$(dirname -- "$0")" && pwd -P)
+home=${SV_HOME:-/opt/switch-vault}
+cmd=${1:-help}
+tools=(docker realpath flock curl openssl sha256sum tar setpriv)
+for tool in "${tools[@]}"; do command -v "$tool" >/dev/null || die "缺少工具 $tool"; done
+check_path() {
+  [[ $1 = /* && $1 != / && $1 != *','* && $1 != *$'\n'* && $(realpath -m -- "$1") = "$1" ]] ||
+    die "请选择无符号链接的独立绝对路径 $1"
+}
+check_path "$home"
+case "$cmd" in
+ install) mkdir -p -- "$home" ;;
+ start|stop|status|restart|backup|restore|verify|upgrade) [[ -d $home ]] || die "没有找到安装目录 $home" ;;
+ *) echo "用法：$0 install IP [端口] | start | stop | restart | status | backup | verify | upgrade | restore 备份.tar 空目录"; exit 2 ;;
+esac
+[[ $(stat -c %u "$home") = 0 && -z $(find "$home" -maxdepth 0 -perm /022 -print) ]] ||
+  die "安装目录应由 root 持有且其他用户不可写入"
+exec 9>"$home/.lock"
+flock -n 9 || die "另一个管理操作正在进行"
+config="$home/instance"
+if [[ $cmd == install && ! -f $config ]]; then
+  ip=${2:-}
+  port=${3:-8443}
+  data=${SV_DATA:-$home/data}
+  backups=${SV_BACKUPS:-$home/backups}
+  name=${SV_NAME:-switch-vault}
+else
+  [[ -f $config ]] || die "请先执行 install"
+  mapfile -t conf <"$config"
+  [[ ${#conf[@]} = 5 ]] || die "实例配置损坏"
+  ip=${conf[0]}; port=${conf[1]}; data=${conf[2]}; backups=${conf[3]}; name=${conf[4]}
+  if [[ $cmd == install ]]; then
+    [[ ${2:-} = "$ip" && ${3:-8443} = "$port" ]] || die "已有实例的地址或端口不同"
+  fi
+fi
+[[ $ip =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ && $ip != 0.0.0.0 && $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || die "需要本机 IPv4 地址和有效端口"
+IFS=. read -ra octets <<<"$ip"
+for n in "${octets[@]}"; do (( 10#$n <= 255 )) || die "IP 地址无效"; done
+[[ $name =~ ^[a-z0-9][a-z0-9-]{1,60}$ ]] || die "容器名仅限小写字母、数字及连字符"
+check_path "$data"
+check_path "$backups"
+[[ $backups/ != "$data/"* && $home/ != "$data/"* && $data/ != "$backups/"* ]] || die "数据目录与备份目录重叠"
+url="https://$ip:$port"
+docker info >/dev/null || die "请确认 Docker 已启动"
+exists() { docker container inspect "$name" >/dev/null 2>&1; }
+running() { [[ $(docker inspect -f '{{.State.Running}}' "$name") = true ]]; }
+if exists; then
+  owner=$(docker inspect -f '{{index .Config.Labels "switch-vault.home"}}' "$name")
+  [[ $owner == "$home" ]] || die "容器名已被其他服务使用"
+elif [[ $cmd != install && $cmd != restore && $cmd != verify && $cmd != start ]]; then
+  die "找不到容器 $name，请用原发行包重新执行 install"
+fi
+
+build_image() {
+  [[ -x $bundle/switch-vault && -f $bundle/Dockerfile ]] || die "发行目录缺少可执行文件或 Dockerfile"
+  local sum
+  sum=$(cd "$bundle" && sha256sum switch-vault Dockerfile | sha256sum)
+  image="$name:${sum:0:20}"
+  # Pass only these two files; never send data or credentials as build context.
+  tar -C "$bundle" -cf - Dockerfile switch-vault | docker build --network=none --pull=false -t "$image" - >/dev/null
+}
+security=(--user 65532:65532 --cap-drop ALL --security-opt no-new-privileges --read-only --pids-limit 256)
+offline() {
+  local dir=$1; shift
+  docker run --rm --network none "${security[@]}" --mount "type=bind,src=$dir,dst=/data" "$image" -ip "$ip" -data /data -verify "$@"
+}
+ready() {
+  local i
+  for i in {1..40}; do
+    if curl --noproxy '*' -fsS --max-time 3 --cacert "$data/server.crt" "$url/api/v1/health" >/dev/null 2>&1; then
+      echo "Switch Vault 已启动 $url"
+      openssl x509 -in "$data/server.crt" -noout -fingerprint -sha256
+      return
+    fi
+    sleep 0.5
+  done
+  docker logs --tail 12 "$name" >&2 || :
+  die "HTTPS 自检失败，请检查端口、证书和应用日志"
+}
+launch() {
+  docker run -d --name "$name" --label "switch-vault.home=$home" --restart unless-stopped \
+    "${security[@]}" --log-driver local --log-opt max-size=10m --log-opt max-file=3 \
+    --mount "type=bind,src=$data,dst=/data" -p "$ip:$port:8443/tcp" "$image" \
+    -ip "$ip" -listen :8443 -data /data >/dev/null
+  ready
+}
+stop_for_maintenance() {
+  resume=0
+  if exists && running; then
+    docker stop -t 90 "$name" >/dev/null
+    resume=1
+  fi
+}
+resume_service() {
+  if [[ ${resume:-0} = 1 ]]; then docker start "$name" >/dev/null && ready; fi
+}
+backup() {
+  mkdir -p -- "$backups"
+  local filename="$backups/$name-$(date -u +%Y%m%d-%H%M%S)-$$.tar"
+  [[ ! -e $filename && ! -e $filename.partial ]] || die "备份文件名冲突"
+  # Snapshot includes the database and WAL, files, certificate, key and settings.
+  # No process has the files open during capture.
+  tar -C "$home" -cf "$filename.partial" instance image -C "$data" --transform='s,^\.,data,' .
+  mv -- "$filename.partial" "$filename"
+  (cd "$backups" && sha256sum "$(basename "$filename")" > "$filename.sha256")
+  local stamp
+  stamp=$(mktemp "$data/.backup-time-XXXXXXXX")
+  date -u +%Y-%m-%dT%H:%M:%SZ >"$stamp"
+  chmod 644 "$stamp"
+  mv -fT -- "$stamp" "$data/last-backup.txt"
+  echo "一致性备份 $filename"
+}
+
+if [[ $cmd != install ]]; then
+  [[ -f $home/image ]] || die "镜像记录缺失"
+  image=$(<"$home/image")
+  [[ $image =~ ^$name:[a-f0-9]{20}$ ]] || die "镜像记录格式无效"
+  if [[ $cmd != restore ]]; then
+    [[ -f $data/vault.db && -f $data/server.key && -f $data/server.crt ]] || die "数据目录或证书缺失，请先确认数据盘挂载"
+  fi
+fi
+case "$cmd" in
+ install)
+   if exists; then
+     [[ -f $data/vault.db ]] || die "请检查数据盘"
+     running || docker start "$name" >/dev/null
+     ready; exit
+   fi
+   mkdir -p -- "$data" "$backups"
+   [[ -z $(find "$backups" -maxdepth 0 -perm /022 -print) ]] || die "备份目录权限过宽"
+   build_image
+   if [[ -z $(find "$data" -mindepth 1 -print -quit) ]]; then
+     [[ ! -f $config && ! -e $home/initial-password ]] || die "实例已有配置，请先检查数据盘"
+     chown 65532:65532 "$data"
+     chmod 700 "$data"
+     openssl rand -hex 16 >"$home/initial-password"
+     install -o 65532 -g 65532 -m 400 "$home/initial-password" "$data/.initial"
+     trap 'rm -f -- "$data/.initial"' EXIT
+     offline "$data" -password-file /data/.initial
+     rm -f -- "$data/.initial"
+     trap - EXIT
+     echo "初始管理员密码已保存在 $home/initial-password，首次登录后请改密并妥善处理此文件"
+   else
+     [[ -f $data/vault.db && -f $data/server.crt && -f $data/server.key && $(stat -c %u "$data") = 65532 ]] ||
+       die "数据目录非空或来源不明确，请使用独立空目录或已校验的还原目录"
+     offline "$data"
+   fi
+   printf '%s\n' "$ip" "$port" "$data" "$backups" "$name" >"$config"
+   echo "$image" >"$home/image"
+   install -m 700 "$bundle/vaultctl" "$home/vaultctl.tmp"
+   mv -- "$home/vaultctl.tmp" "$home/vaultctl"
+   launch ;;
+ start)
+   if exists; then docker start "$name" >/dev/null; ready; else launch; fi ;;
+ stop) docker stop -t 90 "$name" ;;
+ restart) docker restart -t 90 "$name" >/dev/null; ready ;;
+ status) docker inspect -f '{{.State.Status}} / {{.HostConfig.RestartPolicy.Name}} / {{.Config.Image}}' "$name"
+         if running; then ready; fi ;;
+ backup|verify)
+   stop_for_maintenance
+   trap resume_service EXIT
+   if [[ $cmd = backup ]]; then backup; else offline "$data"; fi ;;
+ upgrade)
+   build_image
+   stop_for_maintenance
+   trap resume_service EXIT
+   backup
+   # The next invocation may migrate the schema, so never restart an older image
+   # on a failed migration. A full pre-upgrade backup is available above.
+   trap - EXIT
+   offline "$data"
+   docker rm "$name" >/dev/null
+   echo "$image" >"$home/image"
+   install -m 700 "$bundle/vaultctl" "$home/vaultctl.tmp"
+   mv -- "$home/vaultctl.tmp" "$home/vaultctl"
+   launch ;;
+ restore)
+   archive=${2:-}
+   dest=${3:-}
+   check_path "$dest"
+   [[ -f $archive && -f $archive.sha256 ]] || die "请同时提供备份及同目录摘要文件"
+   [[ $dest/ != "$data/"* && $dest/ != "$backups/"* && $dest != "$home" ]] || die "请选择独立的还原路径"
+   actual=$(sha256sum <"$archive")
+   read -r expected _ <"$archive.sha256"
+   [[ ${actual:0:64} = "$expected" ]] || die "备份文件 SHA-256 不符"
+   mkdir -p -- "$dest"
+   [[ -z $(find "$dest" -mindepth 1 -print -quit) ]] || die "仅支持还原到空目录"
+   chown 65532:65532 "$dest"
+   chmod 700 "$dest"
+   # Extract only data, as the same unprivileged UID as the service.
+   (cd "$dest" && setpriv --reuid=65532 --regid=65532 --clear-groups tar -xf - --strip-components=1 --no-same-owner data) < "$archive"
+   [[ -f $dest/vault.db && -f $dest/server.crt && -f $dest/server.key ]] || die "备份缺少数据库或身份文件"
+   offline "$dest"
+   echo "已还原到 $dest 并通过校验，现有实例未切换" ;;
+esac

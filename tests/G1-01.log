@@ -1,0 +1,16 @@
+1.56 GiB / 32 GiB　4.8% · 199.99 MiB/秒 · 约 3 分钟
+6.19 GiB / 32 GiB　19.3% · 175.12 MiB/秒 · 约 3 分钟
+9.79 GiB / 32 GiB　30.5% · 207.42 MiB/秒 · 约 2 分钟
+offset 12884901888 first 0 sent 12884901888 active 97af759fc4597bc41706df77cbab318a57d935bacb262bd409e3ab767e07066f
+14.86 GiB / 32 GiB　46.4% · 301.59 MiB/秒 · 约 59 秒
+19.68 GiB / 32 GiB　61.4% · 146.47 MiB/秒 · 约 2 分钟
+21.85 GiB / 32 GiB　68.2% · 149.86 MiB/秒 · 约 2 分钟
+24.02 GiB / 32 GiB　75% · 99.2 MiB/秒 · 约 2 分钟
+26.15 GiB / 32 GiB　81.7% · 103.26 MiB/秒 · 约 59 秒
+28.29 GiB / 32 GiB　88.4% · 101.74 MiB/秒 · 约 38 秒
+30.38 GiB / 32 GiB　94.9% · 85.2 MiB/秒 · 约 20 秒
+32 GiB / 32 GiB　100%
+32 GiB / 32 GiB　100%
+32 GiB / 32 GiB　100%
+offset 34359738368 first 12884901888 sent 21474836480 done 97af759fc4597bc41706df77cbab318a57d935bacb262bd409e3ab767e07066f
+G1-01 PASS

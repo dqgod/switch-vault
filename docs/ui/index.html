@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0c1016">
+  <title>Switch Vault · 双端交互原型</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="icons.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="studio">
+    <div class="brand">
+      <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+        <path d="M3 7 17 1l15 6-14 7z" fill="#b7ffeb"/>
+        <path d="M3 10l13 6v16L3 25zm5 6v6l4 2v-6z" fill-rule="evenodd" fill="#48e9c3"/>
+        <path d="M19 16l6-3v9l3-1.5v-9l5-2.5v16l-14 7z" fill="#1ab696"/>
+      </svg>
+      <strong>Switch Vault</strong>
+    </div>
+    <nav aria-label="预览终端" class="modes">
+      <button data-act="mode:switch">Switch 客户端</button>
+      <button data-act="mode:web">Web 管理端</button>
+    </nav>
+    <div class="tools">
+      <button data-act="reset" title="重置演示数据" aria-label="重置演示数据"></button>
+      <button data-act="full" title="全屏预览" aria-label="全屏预览"></button>
+    </div>
+  </header>
+  <main id="screen" tabindex="-1"></main>
+  <footer class="studioFoot"><span id="tip"></span><span>交互原型 · 模拟数据</span></footer>
+  <dialog id="modal"></dialog>
+  <div role="status" id="notice"></div>
+</body>
+</html>

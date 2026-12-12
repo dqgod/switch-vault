@@ -1,0 +1,299 @@
+#include "engine.hpp"
+#include "navigation.hpp"
+#include <iostream>
+#include <filesystem>
+#include <minizip/zip.h>
+using namespace sv;
+namespace fs=std::filesystem;
+
+int tests=0;
+void ok(bool passed,const string& name) {
+    if (!passed) throw std::runtime_error("FAIL : "+name);
+    std::cout<<"OK "<<++tests<<" "<<name<<std::endl;
+}
+template<typename F>
+void reject(F body,const string& name) {
+    try { body(); }
+    catch (const std::exception&) { ok(true,name);return; }
+    ok(false,name);
+}
+void put(const string& path,const string& value) {
+    File f(path,"wb");
+    f.write(value.data(),value.size());
+    f.close();
+}
+string malformed(const string& path,Json m) {
+    auto name=operation()+".zip";
+    auto z=zipOpen(name.c_str(),APPEND_STATUS_CREATE);
+    for (auto p:{path,string("manifest.json")}) {
+        string text=p==path?"abc":m.dump();
+        require(!zipOpenNewFileInZip(z,p.c_str(),nullptr,nullptr,0,nullptr,0,nullptr,0,0) &&
+                !zipWriteInFileInZip(z,text.data(),unsigned(text.size())) && !zipCloseFileInZip(z),"test zip");
+    }
+    require(!zipClose(z,nullptr),"test zip close");
+    return name;
+}
+int main() try {
+    Navigation nav;
+    nav.previous();
+    ok(nav.page==Home && nav.row==0,"home back stays on home");
+    nav.open(Library,5);
+    nav.open(GameDetails);
+    nav.row=step(nav.row,choices(nav.page),1);
+    ok(nav.row==1 && nav.row!=actionFocus(nav.page),"detail can focus back");
+    nav.row=step(nav.row,choices(nav.page),1);
+    ok(nav.row==2 && nav.page==GameDetails,"install checks reachable without starting a transfer");
+    nav.open(InstallReview);
+    ok(nav.row==1 && nav.page==InstallReview,"default is back from install");
+    nav.previous();
+    ok(nav.row==2 && nav.page==GameDetails,"inspection returns to detail button");
+    nav.previous();
+    ok(nav.page==Library && nav.row==5,"preserve list position");
+    nav.open(ConfirmExit);
+    ok(nav.row==0 && nav.row!=actionFocus(nav.page),"menu defaults to continue");
+    nav.open(ConfirmExit);
+    nav.row=step(nav.row,2,1);
+    ok(nav.row==actionFocus(nav.page) && nav.trail.size()==1,"explicit exit focus, no nested menu");
+    nav.previous();
+    ok(nav.page==Library && nav.row==5,"menu returns to exact position");
+    ok(step(0,7,-1)==6 && step(6,7,1)==0 && step(0,1,1)==0,"list return and empty navigation");
+    ok(step(0,57,-5)==52 && step(52,57,5)==0 && step(0,2,-5)==1 && step(0,0,-5)==0,
+       "page jump wraps correctly with short or empty lists");
+    ok(homeFocus(0,0,-1)==1 && homeFocus(1,1,0)==2 && homeFocus(2,0,1)==0,
+       "home shelf, backup, history and return");
+    for (Page p:{Import,Recover,Forget,AbortDownload,InstallReview}) {
+        nav.open(p);
+        ok(nav.row==1 && !nav.confirmHold(true,true,true,100),"high-risk action defaults to back");
+        nav.row=0;
+        nav.confirmHold(true,true,true,100);
+        nav.confirmHold(false,true,false,200);
+        ok(!nav.holdArmed && !nav.confirmHold(false,true,true,3000),"focus loss cancels confirmation");
+        nav.confirmHold(true,true,true,100);
+        nav.row=1;
+        ok(!nav.confirmHold(false,true,true,200) && !nav.holdArmed,"changing selection cancels hold");
+        nav.row=0;
+        nav.confirmHold(true,true,true,300);
+        ok(!nav.confirmHold(false,true,true,3000) && !nav.holdArmed,"long sleep gap cannot confirm");
+        bool confirmed=false;
+        for (int ms=0;ms<2000;ms+=100) confirmed|=nav.confirmHold(ms==0,true,true,ms+100);
+        ok(!confirmed && nav.confirmHold(false,true,true,2100) && !nav.confirmHold(false,true,true,2200),
+           "two-second action fires exactly once");
+        nav.previous();
+    }
+    auto fixture=inspect("fixture.zip","010000000000F000");
+    ok(fixture.nodes.at("slot/进度.dat").sha==hash("abc") && fixture.nodes.at("empty.bin").size==0 &&
+       fixture.nodes.at("extra").folder(),"ZIP v1 UTF-8, zero length and empty directory");
+    reject([]{inspect("fixture.zip","0100000000000000");},"wrong Title ID");
+    auto sample=fixture.manifest("010000000000F000","","");
+    sample["files"]=Json::array({{{"path","../escape"},{"size",3},{"sha256",hash("abc")}}});
+    sample["emptyDirs"]=Json::array();
+    reject([&]{inspect(malformed("save/../escape",sample),"010000000000F000");},"parent traversal");
+    sample["files"][0]["path"]="slot";
+    sample["files"][0]["sha256"]=hash("abd");
+    reject([&]{inspect(malformed("save/slot",sample),"010000000000F000");},"manifest hash mismatch");
+
+    const string id="0100123456789000";
+    dir("local"); dir("incoming"); dir("journals");
+    put("local/progress","old"); put("local/extra","obsolete");
+    dir("incoming/slot"); dir("incoming/empty"); put("incoming/slot/进度","new");
+    auto before=scan("local"),after=scan("incoming");
+    pack("incoming","incoming.zip",after,after.manifest(id,"1.0","note"));
+    ok(inspect("incoming.zip",id).nodes==after.nodes,"ZIP export and independent reread");
+    auto record=[&](const string& path,int n) ->Json {
+        return {{"id",to_string(n)},{"version",n},{"profileId","p"},{"titleId",id},
+            {"saveType","account"},{"deleted",false},{"available",true},{"protected",true},
+            {"archiveSha256",fileHash(path)},{"size",length(path)}};
+    };
+    Json selected=record("incoming.zip",3);
+    int writes=0,fail=0,backup=5;
+    bool busy=false,crash=false;
+    Count capacity=MiB;
+    Target t{hash("user"),"p",id,"test","1.0","0000000000000001",hash("server")};
+    Restore r{"journals",t,[&](Access access,Action action) {
+        bool write=access==Access::Write;
+        require(!busy,"occupied");
+        if (write) {
+            ++writes;
+            if (fail==2) throw std::runtime_error("locked");
+        }
+        action("local",access==Access::Inspect?0:capacity);
+        if (write && (fail || crash)) {
+            put("local/progress","damaged");
+            if (crash) throw 42;
+            fail=fail==1?0:2;
+        }
+    }};
+    auto protect=[&](const string&,const string& p){return record(p,++backup);};
+    auto run=[&]{ r.run(selected,"incoming.zip",GiB,protect); };
+    {
+        const auto original=scan("local").identity(),archive=fileHash("incoming.zip");
+        int preflights=0,inspections=0,writeAttempts=0;
+        Count quota=MiB;
+        string preflightFailure,readFailure;
+        bool lateFailure=false;
+        Restore compare{"journals",t,[&](Access access,Action action){
+            if(access==Access::Write) {++writeAttempts;throw std::runtime_error("write forbidden");}
+            if(access==Access::Preflight){
+                ++preflights;
+                if(!preflightFailure.empty())throw std::runtime_error(preflightFailure);
+            } else ++inspections;
+            if(!readFailure.empty())throw std::runtime_error(readFailure);
+            action("local",quota);
+            if(lateFailure)throw std::runtime_error("无法读取目标存档配额，已停止导入");
+        }};
+        pack("local","same.zip",before,before.manifest(id,"1.0","different note"));
+        auto same=record("same.zip",9);
+        const auto result=compare.compare(same,"same.zip");
+        ok(result.find("完全一致")!=string::npos && result.find("本机 2 个文件")!=string::npos &&
+           result.find("未写入")!=string::npos && result.find("未超出配额")!=string::npos,
+           "compare identical contents independent of archive note");
+        auto mismatch=compare.compare(selected,"incoming.zip");
+        ok(mismatch.find("不一致")!=string::npos && mismatch.find("备份 1 个文件")!=string::npos,
+           "compare counts files excluding directories");
+        dir("local/new-empty");
+        ok(compare.compare(same,"same.zip").find("不一致")!=string::npos,"compare includes empty directory differences");
+        erase("local/new-empty",true);
+        put("local/progress","OLD");
+        ok(compare.compare(same,"same.zip").find("不一致")!=string::npos,"compare hashes same-length local files");
+        put("local/progress","old");
+        quota=1;
+        ok(compare.compare(selected,"incoming.zip").find("配额不足")!=string::npos,"compare reports insufficient quota without import");
+        quota=0;
+        ok(compare.compare(selected,"incoming.zip").find("无法确认配额")!=string::npos,"compare reports missing quota");
+        quota=MiB;
+        preflightFailure="无法读取目标存档配额，已停止导入 (0x0031C602)";
+        auto unknown=compare.compare(same,"same.zip");
+        ok(unknown.find("完全一致")!=string::npos && unknown.find("无法确认配额")!=string::npos && inspections==1,
+           "quota read failure retries only Inspect and preserves uncertainty");
+        readFailure="mount unavailable";
+        reject([&]{compare.compare(same,"same.zip");},"Inspect failure not suppressed");
+        readFailure.clear();
+        preflightFailure="无法核实目标存档身份或可用配额，已停止导入";
+        reject([&]{compare.compare(same,"same.zip");},"ambiguous identity must not fall back");
+        preflightFailure="occupied";
+        reject([&]{compare.compare(same,"same.zip");},"game still running blocks comparison");
+        preflightFailure.clear();
+        lateFailure=true;
+        reject([&]{compare.compare(same,"same.zip");},"post-scan errors never retried as quota errors");
+        lateFailure=false;
+        ok(inspections==2,"only explicitly failed quota reads reached Inspect");
+        const auto calls=preflights;
+        for(const auto& key:{"profileId","titleId","saveType","available","deleted","id","saveId","version","archiveSha256","size"}) {
+            auto bad=selected;
+            bad[key]=nullptr;
+            reject([&]{compare.compare(bad,"incoming.zip");},string("compare rejects malformed ")+key);
+        }
+        auto wrong=compare;wrong.target.user.clear();
+        reject([&]{wrong.compare(selected,"incoming.zip");},"compare validates local user identifier");
+        auto bad=selected;
+        bad["archiveSha256"]=hash("tampering");
+        reject([&]{compare.compare(bad,"incoming.zip");},"compare rejects changed archive hash");
+        auto altered=after.manifest(id,"1.0","");
+        altered["files"][0]["sha256"]=hash("xyz");
+        auto damaged=malformed("save/slot/进度",altered);
+        reject([&]{compare.compare(record(damaged,1),damaged);},"compare rejects damaged manifest despite valid outer hash");
+        reject([&]{compare.compare(record("fixture.zip",1),"fixture.zip");},"compare rejects manifest title mismatch");
+        ok(preflights==calls && !writeAttempts && scan("local").identity()==original &&
+           fileHash("incoming.zip")==archive && list("journals").empty(),
+           "compare never opens write access or creates archives, pending state or restore history");
+    }
+    ok(singleLine("  中文\n\r测试标题   ")=="中文 测试标题" && singleLine("测试标题",2)=="测试","NACP line breaks, UTF-8 clipping");
+    capacity=0;
+    r.mount(Access::Inspect,[&](const string& root,Count n){
+        ok(!n && scan(root).nodes==before.nodes,"read-only inspection independent of save capacity");
+    });
+    reject(run,"unknown preflight quota blocks restore");capacity=MiB;
+    selected["profileId"]="wrong";
+    reject(run,"wrong player");
+    selected["profileId"]="p";
+    selected["saveType"]="device";
+    reject(run,"device save blocked");
+    selected["saveType"]="account";
+    selected["archiveSha256"]=hash("broken");
+    reject(run,"bad transport hash");
+    selected=record("incoming.zip",3);
+    busy=true; reject(run,"busy game"); busy=false;
+    capacity=1; reject(run,"not enough target space"); capacity=MiB;
+    reject([&]{ r.run(selected,"incoming.zip",0,protect); },"not enough SD space");
+    reject([&]{ r.run(selected,"incoming.zip",GiB,[](auto,auto){return Json::object();}); },"server did not confirm backup");
+    for(const string bad:{"id","version","deleted","size","protected"}){
+        reject([&]{ r.run(selected,"incoming.zip",GiB,[&](const auto&,const string& p){
+            auto response=record(p,6);
+            if (bad=="id" || bad=="version") response[bad]=selected.at(bad);
+            if (bad=="deleted") response[bad]=true;
+            if (bad=="size") response[bad]=0;
+            if (bad=="protected") response[bad]=false;
+            return response;
+        }); },"reject invalid protection confirmation: "+bad);
+    }
+    ok(!writes && scan("local").nodes==before.nodes,"preflight failures preserve original");
+    run();
+    auto job=r.last().latest();
+    ok(job["point"]=="6" && scan("local").nodes==after.nodes && !exists("local/extra"),
+       "v3 restored, protected v6, stale file removed");
+    string undo="journals/"+field(job,"op")+".original.zip";
+    backup++; // unrelated v7
+    r.run(record(undo,6),undo,GiB,protect);
+    ok(scan("local").nodes==before.nodes && r.last().latest()["point"]=="8",
+       "undo by stable ID, independent v7 does not displace restore point");
+    fail=1;
+    reject(run,"post-commit mismatch");
+    ok(scan("local").nodes==before.nodes && r.pending().latest().is_null(),"verified rollback");
+    fail=3;
+    reject(run,"rollback failed");
+    ok(!r.pending().latest().is_null(),"pending journal retained");
+    fail=0;
+    auto pendingBefore=r.pending().latest(),lastBefore=r.last().latest();
+    int earlierWrites=writes;
+    reject([&]{r.compare(selected,"incoming.zip");},"comparison blocked during recovery");
+    ok(writes==earlierWrites && r.pending().latest()==pendingBefore && r.last().latest()==lastBefore,
+       "comparison preserves existing recovery and undo records");
+    reject(run,"write locked while recovery pending");
+    reject([&]{r.resolve(false);},"unknown current data requires consent");
+    Restore other=r; other.target.user=hash("other");
+    reject([&]{other.resolve(true);},"offline recovery cannot cross user boundary");
+    r.resolve(true);
+    ok(scan("local").nodes==before.nodes,"explicit local rollback");
+    crash=true;
+    try {run();} catch(int) {}
+    crash=false;
+    Restore restarted=r;
+    restarted.resolve(true);
+    ok(scan("local").nodes==before.nodes && restarted.pending().latest().is_null(),"offline recovery after abrupt exit");
+
+    const auto sha=hash("abc");
+    string etag="\""+sha+"\"";
+    checkRange(206,"bytes 0-2/3",etag,0,3,3,sha);
+    reject([&]{checkRange(200,"bytes 0-2/3",etag,0,3,3,sha);},"reject 200 on Range");
+    reject([&]{checkRange(206,"bytes 1-3/3",etag,0,3,3,sha);},"wrong range");
+    reject([&]{checkRange(206,"bytes 0-2/3","other",0,3,3,sha);},"wrong ETag");
+    reject([&]{checkRange(401,"","",0,3,3,sha);},"revoked device");
+    reject([&]{checkCapacity(10*GiB,6*GiB,0);},"insufficient peak capacity");
+    Segments s{"journals",3,sha};
+    s.append(0,"ab");
+    reject([&]{s.append(0,"ab");},"duplicate segment");
+    s.append(s.offset(),"c"); s.verify([](auto){});
+    put(s.part(0),"bad");
+    reject([&]{s.verify([](auto){});},"corrupt complete package");
+    s.cancel();
+    Segments large{"journals",4*GiB+3,sha};
+    for (int i=0;i<16;i++) {
+        put(large.part(i),"");
+        fs::resize_file(large.part(i),Segments::partSize);
+    }
+    ok(large.offset()==4*GiB,"64-bit offset crosses 4 GiB using sparse parts");
+    large.append(large.offset(),"abc");
+    ok(large.offset()==4*GiB+3 && length(large.part(16))==3,"resume above 4 GiB");
+    large.cancel();
+    ok(exists("fixture.zip") && !exists(large.part(0)),"task-scoped cancel");
+    ok(installedState(false,true,{true,true,true,1},1)==InstallState::Unsupported &&
+       installedState(true,false,{true,true,true,1},1)==InstallState::Failed &&
+       installedState(true,true,{true,true,true,2},1)==InstallState::Pending &&
+       installedState(true,true,{true,true,false,1},1)==InstallState::Pending,
+       "no success on unsupported/failed/unverified/wrong storage");
+    std::cout<<"PASS "<<tests<<" isolated checks"<<std::endl;
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr<<e.what()<<std::endl;
+    return 1;
+}

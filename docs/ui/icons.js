@@ -1,0 +1,40 @@
+// 共用的 24 像素线性图标
+const paths = {
+  pad:'M6 5h12c2 0 3 3 4 11 .3 4-2.7 5-5 2l-2-2H9l-2 2c-2.3 3-5.3 2-5-2C3 8 4 5 6 5Z M6 11h5m-2.5-2.5v5m7-1h.1M18 10h.1',
+  monitor:'M4 3h16a2 2 0 0 1 2 2v11H2V5a2 2 0 0 1 2-2Zm8 13v5m-4 0h8',
+  expand:'M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5',
+  shrink:'M8 4v5H3m18 0h-5V4M3 15h5v5m8 0v-5h5',
+  reset:'M3 4v6h6M3 10a9 9 0 1 1 1 8',
+  wifi:'M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6.5 6.5 0 0 1 8 0m-4 4v-.2',
+  battery:'M2 6h17v12H2zM22 10v4M5 9v6h10V9zM6 12h8',
+  history:'M3 4v6h6M3 10a9 9 0 1 1 1 8m8-11v5l3 2',
+  clock:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M12 6.5V12l3 2',
+  layers:'m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+  cloud:'M6 18a5 5 0 0 1-1-10 7 7 0 0 1 13-1 5.6 5.6 0 0 1 0 11M12 21V10m-4 4 4-4 4 4',
+  upload:'M12 16V3m-5 5 5-5 5 5M3 15v5h18v-5',
+  download:'M12 3v13m-5-5 5 5 5-5M3 15v5h18v-5',
+  plus:'M5 12h14M12 5v14', cross:'m6 6 12 12M6 18 18 6',check:'m4 12 5 5L20 6',
+  done:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0m-14 0 3 3 6-6',
+  down:'m6 9 6 6 6-6', right:'m9 6 6 6-6 6', left:'m15 6-6 6 6 6',
+  sort:'M3 6h12M3 11h9M3 16h6m9-7v11m-3-3 3 3 3-3',
+  grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  save:'M3 8h18v13H3zM2 3h20v5H2zm7 10h6',
+  swap:'M3 7h17l-4-4m5 14H4l4 4',devices:'M12 17H2V4h16v4M7 17v4m-3 0h7m4-10h7v11h-7z',
+  settings:'M10 2h4l.7 2.4 2 .9 2.4-1 2.1 3.6-1.8 2v4.2l1.8 2-2.1 3.6-2.4-1-2 .9L14 22h-4l-.7-2.4-2-.9-2.4 1L2.8 16l1.8-2v-4L2.8 8l2.1-3.7 2.4 1 2-.9zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+  server:'M3 3h18v7H3zm0 11h18v7H3zM7 6.5h.5m-.5 11h.5',
+  disk:'M2 14 5 4h14l3 10v6H2zM2 14h20m-4 3h.1m-3 0h.1',
+  star:'m12 2 3 6.6 7 .8-5.2 4.9 1.4 7.1-6.2-3.6-6.2 3.6 1.4-7.1L2 9.4l7-.8z',
+  logout:'M10 4H3v16h7m-1-8h12m-5-5 5 5-5 5',
+  edit:'m4 16 13-13 4 4L8 20l-5 1zM14 6l4 4',
+  trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
+  search:'M17.5 10.5a7 7 0 1 1-14 0 7 7 0 1 1 14 0M16 16l5 5',
+  play:'m6 4 13 8-13 8z', pause:'M8 5v14m8-14v14',
+  info:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0m-9.5-.5V17m0-10v.4',
+  user:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 5 0 0 1 16 0v2',
+  file:'M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h6',
+  lock:'M4 10h16v11H4zM7 10V7a5 5 0 1 1 10 0v3m-5 5v2',
+  shield:'M12 2 3.5 5v6q0 7 8.5 11 8.5-4 8.5-11V5zM8 12l3 3 5-6'
+};
+function icon(name,size=20){
+  return '<svg class="ico" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
+}

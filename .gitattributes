@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+scripts/vaultctl text eol=lf
+scripts/Dockerfile text eol=lf
+*.zip binary
+*.jpg binary
+*.png binary
