@@ -111,6 +111,7 @@ tr:hover td{background:#f9fbfc}
 .loginBox{width:min(400px,100%);padding:2.5em}
 .loginBox>svg{color:var(--strong);margin-bottom:1.4em}
 .loginBox .primary{width:100%}
+.loginBox .sso{display:flex;margin-top:.7em}
 .loginBox small{margin-top:7px}
 /* 通用表单及对话框 */
 label{display:block;font-size:.95em;margin-top:1.1em}

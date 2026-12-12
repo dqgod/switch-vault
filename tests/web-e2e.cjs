@@ -82,7 +82,7 @@ function syntheticContainer(compressed=false) {
   table.writeUInt32LE(strings.length,8);
   return Buffer.concat([table,Buffer.from(strings),...files.map(([,body])=>body)]);
 }
-async function start() {
+async function start(webSSO=false) {
   if (!origin) {
     const probe = net.createServer();
     probe.listen(0,'127.0.0.1');
@@ -90,9 +90,19 @@ async function start() {
     origin = 'https://127.0.0.1:'+probe.address().port;
     await new Promise(resolve=>probe.close(resolve));
   }
+  const env = {...process.env};
+  for (const key of Object.keys(env)) if (key.startsWith('SSO_')) delete env[key];
+  if (webSSO) {
+    // Unavailable issuer on this isolated listener. Never contact an external service.
+    Object.assign(env, {
+      SSO_ISSUER: origin+'/no-provider', SSO_CLIENT_ID: 'vault-test',
+      SSO_CLIENT_SECRET: crypto.randomBytes(24).toString('hex'),
+      SSO_REDIRECT_URI: origin+'/sso/callback', SSO_SUBJECT: 'fixture-owner',
+    });
+  }
   instance = spawn(server,[
     '-data',path.join(temp,'data'),'-listen',new URL(origin).host,'-password-file',pwFile,
-  ],{windowsHide:true,stdio:['ignore','ignore','pipe']});
+  ],{env,windowsHide:true,stdio:['ignore','ignore','pipe']});
   const ready = new Promise((resolve,reject)=>{
     instance.once('error',reject);
     instance.stderr.on('data',buf=>{
@@ -219,8 +229,9 @@ async function run() {
   page.on('console',m=>{
     if (m.type()==='error' && /Content Security Policy|Uncaught|Refused to/.test(m.text())) errors.push(m.text());
   });
-  await page.goto(origin);
+  await page.goto(origin,{waitUntil:'networkidle'});
   await show('#login');
+  assert.equal(await $('#login a[href="/sso/login"]').count(),0,'独立部署时应隐藏统一登录');
   await shot('login');
   await login('wrong-password');
   await page.getByText('管理员密码不正确').waitFor();
@@ -538,6 +549,20 @@ async function run() {
   await act('logout');
   await show('#login');
   assert.equal((await page.request.get(origin+'/api/v1/games')).status(),401);
+  await stop();
+  await start(true);
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin);
+  await $('#login a[href="/sso/login"]').click();
+  await page.getByText(/统一登录未完成/).waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await login(newPassword);
+  await show('.metrics');
+  await page.goto(origin+'/sso/login');
+  await show('.metrics');
+  await act('logout');
+  await show('#login');
+  info('独立部署隐藏统一登录，启用后可从认证失败退回本地密码并复用会话');
   assert.deepEqual(errors,[]);
   info('未验证包上架拦截、封面、元数据、移动布局、设置、日志、改密和退出通过');
 }

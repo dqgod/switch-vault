@@ -38,6 +38,10 @@ function backupReminder(s) {
 }
 
 function login(message='') {
+  if (new URLSearchParams(location.search).get('sso') === 'failed') {
+    history.replaceState(null, '', '/');
+    message = '统一登录未完成，请重试或使用管理员密码。';
+  }
   stopLogSearch();
   requestNumber++;
   connecting = false;
@@ -56,8 +60,17 @@ function login(message='') {
       <p id="loginError" class="error" role="alert">${esc(message)}</p>
       <button class="primary" type="submit">${icon('lock')}登录管理端</button>
     </form></main>`;
+  const form = $('#login');
+  fetch('/sso/status', {credentials:'omit'})
+    .then(response => response.ok && response.json())
+    .then(info => {
+      if (info?.enabled === true && form.isConnected) {
+        form.insertAdjacentHTML('beforeend', `<a class="secondary sso" href="/sso/login">${icon('shield')}统一登录</a>`);
+      }
+    })
+    .catch(() => {}); // The password form stays usable without SSO.
   $('#password').focus();
-  $('#login').onsubmit = async event => {
+  form.onsubmit = async event => {
     event.preventDefault();
     const button = $('button',event.target);
     if (button.disabled) return;

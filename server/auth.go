@@ -151,14 +151,29 @@ func (c *call) authenticate() {
 				return
 			}
 		}
-	} else if ck, e := c.r.Cookie(sessionCookie); e == nil && validHash.MatchString(ck.Value) {
-		if c.one("SELECT hash FROM sessions WHERE hash=? AND expires>?", digest([]byte(ck.Value)), time.Now().Unix()) != nil {
-			c.actor = "admin"
-			return
-		}
+	} else if c.vault.hasAdminSession(c.r) {
+		c.actor = "admin"
+		return
 	}
 	fail(401, "unauthorized", "登录状态已失效，请重新登录或配对")
 }
+func (v *vault) hasAdminSession(r *http.Request) bool {
+	ck, err := r.Cookie(sessionCookie)
+	return err == nil && validHash.MatchString(ck.Value) &&
+		v.one("SELECT hash FROM sessions WHERE hash=? AND expires>?", digest([]byte(ck.Value)), time.Now().Unix()) != nil
+}
+
+// Both login methods issue the same local session under vault.mu.
+func (c *call) startSession() error {
+	const lifetime = 12 * time.Hour
+	token := random(32)
+	if _, err := c.db.Exec("INSERT INTO sessions VALUES(?,?)", digest([]byte(token)), time.Now().Add(lifetime).Unix()); err != nil {
+		return err
+	}
+	c.setCookie(token, int(lifetime/time.Second))
+	return nil
+}
+
 func (c *call) password(change bool) any {
 	var b struct{ Password, NewPassword string }
 	decode(c.r, &b)
@@ -195,9 +210,7 @@ func (c *call) password(change bool) any {
 		c.retire("code_inactive", time.Now())
 		c.setCookie("", -1)
 	} else {
-		token := random(32)
-		c.exec("INSERT INTO sessions VALUES(?,?)", digest([]byte(token)), t.Add(12*time.Hour).Unix())
-		c.setCookie(token, 43200)
+		must(c.startSession())
 	}
 	return M{"ok": true}
 }

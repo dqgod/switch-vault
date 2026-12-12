@@ -311,6 +311,7 @@ func (v *vault) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", static)
 	v.authRoutes(mux)
+	v.ssoRoutes(mux)
 	v.saveRoutes(mux)
 	v.gameRoutes(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

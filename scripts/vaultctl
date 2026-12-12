@@ -66,6 +66,23 @@ build_image() {
   tar -C "$bundle" -cf - Dockerfile switch-vault | docker build --network=none --pull=false -t "$image" - >/dev/null
 }
 security=(--user 65532:65532 --cap-drop ALL --security-opt no-new-privileges --read-only --pids-limit 256)
+# Keep optional Web SSO outside the data volume, image and backups. Validate
+# before stopping an existing instance. The scratch image needs a CA bundle.
+sso_args=()
+if [[ $cmd =~ ^(install|start|upgrade)$ && -e $home/sso.env ]]; then
+  file=$home/sso.env
+  [[ -f $file && ! -L $file && $(stat -c '%u:%a' "$file") =~ ^0:[46]00$ ]] ||
+    die "请将 sso.env 设为 root 持有的普通文件，权限 600 或 400"
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ -z $line || $line = '#'* || $line =~ ^SSO_(ISSUER|CLIENT_ID|CLIENT_SECRET|SUBJECT|REDIRECT_URI)= ]] ||
+      die "sso.env 仅允许统一登录的五项配置"
+  done <"$file"
+  unset line
+  ca=/etc/ssl/certs/ca-certificates.crt
+  if [[ -f $home/sso-ca.crt ]]; then ca=$home/sso-ca.crt; fi
+  [[ -s $ca && -f $ca ]] || die "请提供只含可信 CA 公共证书的 sso-ca.crt"
+  sso_args=(--env-file "$file" --mount "type=bind,src=$ca,dst=/etc/ssl/certs/ca-certificates.crt,readonly")
+fi
 offline() {
   local dir=$1; shift
   docker run --rm --network none "${security[@]}" --mount "type=bind,src=$dir,dst=/data" "$image" -ip "$ip" -data /data -verify "$@"
@@ -85,7 +102,7 @@ ready() {
 }
 launch() {
   docker run -d --name "$name" --label "switch-vault.home=$home" --restart unless-stopped \
-    "${security[@]}" --log-driver local --log-opt max-size=10m --log-opt max-file=3 \
+    "${security[@]}" "${sso_args[@]}" --log-driver local --log-opt max-size=10m --log-opt max-file=3 \
     --mount "type=bind,src=$data,dst=/data" -p "$ip:$port:8443/tcp" "$image" \
     -ip "$ip" -listen :8443 -data /data >/dev/null
   ready

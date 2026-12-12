@@ -7,8 +7,8 @@ export GOTOOLCHAIN="${GOTOOLCHAIN:-go1.26.12}"
 command -v go >/dev/null || { echo '未安装 Go 工具链' >&2; exit 1; }
 go mod download
 go mod verify
-go test -count=1 ./server
-go vet ./server
+go test -count=1 ./server/...
+go vet ./server/...
 mkdir -p dist/linux-amd64
 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags='-s -w' -o dist/linux-amd64/switch-vault ./server
 install -m 755 scripts/vaultctl dist/linux-amd64/vaultctl

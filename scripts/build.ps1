@@ -18,8 +18,8 @@ $env:GOPROXY=if($Offline){'off'}else{'https://proxy.golang.org,https://goproxy.c
 $env:GOOS='windows'
 $env:GOARCH='amd64'
 Invoke-VaultBuild go @('mod','verify')
-Invoke-VaultBuild go @('test','-count=1','-cover','./server')
-Invoke-VaultBuild go @('vet','./server')
+Invoke-VaultBuild go @('test','-count=1','-cover','./server/...')
+Invoke-VaultBuild go @('vet','./server/...')
 Invoke-VaultBuild go @('build','-buildvcs=false','-trimpath','-o','dist/test/switch-vault.exe','./server')
 $env:GOOS='linux'
 Invoke-VaultBuild go @('build','-buildvcs=false','-trimpath','-ldflags','-s -w','-o','dist/linux-amd64/switch-vault','./server')
